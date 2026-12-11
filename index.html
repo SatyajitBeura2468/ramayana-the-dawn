@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>रामायण: THE DAWN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Khand:wght@400;600&family=Tiro+Devanagari+Hindi&display=swap">
+<link rel="stylesheet" href="./css/style.css">
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.module.js","three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.128.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="game"></div>
+<div id="flash"></div>
+
+<div id="hud" class="hidden">
+  <div id="bars">
+    <div class="meter hp"><i id="hpFill"></i><b id="hpTxt">100</b></div>
+    <div class="meter en"><i id="enFill"></i></div>
+    <div id="sanj"></div>
+  </div>
+  <div id="top">
+    <div id="compass"><span id="cmpArrow">▲</span><em id="cmpDist"></em></div>
+    <div id="objective"></div>
+  </div>
+  <div id="waveTxt"></div>
+  <div id="slots"></div>
+  <div id="cross"></div>
+  <div id="banner"><h2></h2><p></p></div>
+  <div id="dialogue" class="hidden"><strong id="dlgName"></strong><p id="dlgText"></p></div>
+</div>
+
+<div id="lbT" class="lb"></div><div id="lbB" class="lb"></div>
+
+<div id="loading" class="overlay">
+  <h1 class="logo">रामायण</h1>
+  <p class="sub">Gathering the forest…</p>
+  <div id="loadbar"><i id="loadfill"></i></div>
+  <p id="loadtxt" class="small">0%</p>
+</div>
+
+<div id="title" class="overlay hidden">
+  <div class="rays"></div>
+  <p class="sub">THE BEURA LABS PRESENTS</p>
+  <h1 class="logo">रामायण</h1>
+  <h2 class="logo2">THE DAWN</h2>
+  <p class="sub gold">PART I</p>
+  <div class="menu">
+    <button id="btnStory" disabled>Story Mode <small>arrives in Phase 4</small></button>
+    <button id="btnEndless">Endless Survival</button>
+    <button id="btnCredits">Credits</button>
+  </div>
+  <p class="small keys">W/S move · A/D turn · Shift run · Space jump · Q aim · E shoot · F rapid · X Raksha · 0-5 astras · V settings · P pause</p>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <h2 class="logo2">PAUSED</h2>
+  <div class="menu"><button id="btnResume">Resume</button><button id="btnSettings">Settings</button></div>
+</div>
+
+<div id="settings" class="overlay hidden">
+  <h2 class="logo2">SETTINGS</h2>
+  <label>Mouse sensitivity <input id="setSens" type="range" min="0.3" max="2.5" step="0.1" value="1"></label>
+  <label>Volume <input id="setVol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+  <label>Shadows <input id="setShadow" type="checkbox" checked></label>
+  <label>Mouse look (click game to capture) <input id="setMouse" type="checkbox" checked></label>
+  <div class="menu"><button id="btnBack">Back</button></div>
+</div>
+
+<div id="gameover" class="overlay hidden">
+  <h2 class="logo2">THE FOREST FALLS SILENT</h2>
+  <p id="goStats" class="sub"></p>
+  <p class="sub gold">Press R to rise again</p>
+</div>
+
+<div id="credits" class="overlay hidden">
+  <div class="mandala"></div><div class="embers"></div>
+  <div class="credits-scroll">
+    <h1 class="logo">रामायण</h1><h2 class="logo2">THE DAWN</h2>
+    <p class="role">Created &amp; Directed by</p><p class="name">Satyajit Beura<br><small>The Beura Labs</small></p>
+    <p class="role">Engine &amp; 3D Graphics</p><p class="name">Three.js r128</p>
+    <p class="role">PBR Textures (CC0)</p><p class="name">Poly Haven</p>
+    <p class="role">3D Models &amp; Animations</p><p class="name">Three.js Examples (MIT)<br>Khronos glTF Sample Assets</p>
+    <p class="role">Typography</p><p class="name">Cinzel · Tiro Devanagari Hindi · Khand<br><small>Google Fonts</small></p>
+    <p class="bless">॥ श्री राम जय राम ॥<br><small>Part II: The Golden Deer — Coming Soon</small></p>
+  </div>
+  <p class="small skip">Esc / Space to return</p>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
