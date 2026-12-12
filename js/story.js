@@ -1,8 +1,8 @@
-// Story: sages + wildlife (Phase 3), Endless Survival wave director. Phase 4 adds the 5-Act campaign state machine.
+// Story: sages in a ritual circle (Phase 3.5: fixed positions, ahuti loop, proximity blessings) + wildlife + Endless Survival wave director.
+// Phase 4 adds the 5-Act campaign state machine.
 import * as THREE from 'three';
 import { audio } from './audio.js';
 import { createSage, createWildlife } from './characters.js';
-import { ZONES } from './world.js';
 
 export const ACTS = [
   { id: 'I', atmos: 'dawn' }, { id: 'II', atmos: 'mist' }, { id: 'III', atmos: 'eclipse' },
@@ -11,36 +11,73 @@ export const ACTS = [
 const ORDER = ['rakshasa', 'danava', 'mayavi', 'agnidaitya', 'maricha', 'tataka', 'kumbhakarna'];
 const MODS = [['Frenzied', 'spd', 1.3], ['Ironbound', 'hp', 1.4], ['Furious', 'dmg', 1.3]];
 
+// name, robe, tall, jata, blessings (Sanskrit + English)
+const SAGES = [
+  ['Vishwamitra', 0xff9a2e, true, true, ['स्वस्ति, Rama. The yagna burns bright \u2014 guard it, and Dharma guards you.', 'सत्यमेव जयते \u2014 truth alone triumphs. Draw only for the righteous.', 'Your Kodanda was born for this hour, child of Raghu.']],
+  ['Rishi Atri', 0xf2e8d0, false, false, ['ॐ शान्तिः शान्तिः शान्तिः \u2014 peace upon this ashram.', 'अग्नये स्वाहा! \u2014 the offering reaches the gods.']],
+  ['Rishi Gautama', 0xf2e8d0, false, false, ['यतो धर्मस्ततो जयः \u2014 where there is dharma, there is victory.', 'Walk gently, Rama; the forest is listening.']],
+  ['Rishi Kanva', 0xff9a2e, false, false, ['सर्वे भवन्तु सुखिनः \u2014 may all beings be happy.', 'इदं न मम \u2014 \u201cthis is not mine\u201d: the yajna teaches surrender.']],
+  ['Rishi Bharadvaja', 0xf2e8d0, false, true, ['असतो मा सद्गमय \u2014 lead us from untruth to truth.', 'May the flame of Agni steady your aim.']],
+  ['Rishi Jabali', 0xe8d8b8, false, false, ['तेजस्वि नावधीतमस्तु \u2014 let our learning shine.', 'Rest here if you are wounded; the Tulsi heals.']],
+  ['Rishi Sutikshna', 0xf2e8d0, false, false, ['Tulasi Maiya protects the weary \u2014 take her blessing, Rama.', 'ॐ \u2014 may her leaves ease every wound.']]
+];
+
 export class Story {
   constructor(combat, hud, world) {
     this.combat = combat; this.hud = hud; this.world = world; this.t = 0;
     this.mode = 'none'; this.wave = 0; this.queue = []; this.active = false; this.timer = 0; this.gap = 0; this.mod = null;
-    // Ashram sages (Vishwamitra + 3 rishis) gather around the yagna fire
-    const [cx, cz] = ZONES.ashram, scene = combat.scene;
+    const scene = combat.scene, R = world.ritual;
+    // 6 sages seated on reed mats 3.5-5.5m around the Yagna fire, facing the flames, + 1 sage tending the Tulsi shrine
     this.sages = [];
-    [['Vishwamitra', 0, -15, 0xff9a2e, true, true], ['Rishi Atri', -5.5, -12, 0xf2e8d0, false, false], ['Rishi Gautama', 5.5, -12, 0xf2e8d0, false, false], ['Rishi Kanva', -6, -5.5, 0xff9a2e, false, false]].forEach(([name, dx, dz, robe, tall, jata]) => {
-      const s = createSage({ name, robe, tall, jata });
-      s.group.position.set(cx + dx, 0, cz + dz - (name === 'Vishwamitra' ? 0 : 0));
-      s.group.rotation.y = Math.atan2(cx - s.group.position.x, cz - s.group.position.z) + (name === 'Vishwamitra' ? Math.PI : 0);
-      scene.add(s.group); this.sages.push(s); world.obstacles.push({ x: s.group.position.x, z: s.group.position.z, r: 0.6 });
+    SAGES.forEach(([name, robe, tall, jata, lines], i) => {
+      const s = createSage({ name, robe, tall, jata }), seated = i < R.spots.length, sp = seated ? R.spots[i] : R.tulsi;
+      s.group.position.set(sp.x, seated ? -0.5 : 0, sp.z); s.group.rotation.y = sp.yaw;
+      s.lines = lines; s.seated = seated; s.cyc = 6.5 + i * 0.7; s.fired = false; s.off = 0;
+      scene.add(s.group); this.sages.push(s); world.obstacles.push({ x: sp.x, z: sp.z, r: 0.6 });
     });
-    this.sages[0].group.rotation.y = 0;      // Vishwamitra faces south, toward Rama's arrival
-    this.wildlife = createWildlife(scene);
+    this.wildlife = createWildlife(scene, world);
     this.beast = null;
+    this.talk = null; this.talkT = 0; this.talkLine = 0; this._pp = new THREE.Vector3(1e9, 0, 1e9); this._ls = -99;
   }
+
+  clearTalk() { if (this.talk) { this.talk = null; this.hud.dialogue('', ''); } }
 
   startEndless() {
     this.mode = 'endless'; this.wave = 0; this.queue = []; this.active = false; this.timer = 2.5; this.gap = 0; this.mod = null;
+    this.clearTalk();
     this.world.setAtmosphere('dawn', 2);
-    this.hud.setObjective('Survive the waves — awaken the astras');
+    this.hud.setObjective('Survive the waves \u2014 awaken the astras');
   }
   startStory() { /* Phase 4 */ }
 
   update(dt) {
     this.t += dt;
-    this.sages.forEach(s => s.update(dt, this.t));
-    this.wildlife.update(dt);
+    const rg = this.combat.rama.group.position, step = this._pp.x > 1e8 ? 0 : Math.hypot(rg.x - this._pp.x, rg.z - this._pp.z);
+    this._pp.copy(rg);
+    const spd = step / Math.max(dt, 1e-3), fired = this.combat.lastShot !== this._ls; this._ls = this.combat.lastShot;
+    // sages: ritual loop (arm-offering sway + periodic golden ahuti into the fire)
+    this.sages.forEach(s => {
+      if (s.seated) {
+        const c = (this.t + s.cyc) % s.cyc, want = c > 4 && c < 5.6 ? 1 : 0;
+        s.off += (want - s.off) * Math.min(1, dt * 2.5); s.setOffer(s.off);
+        if (!s.fired && c > 4.9) { s.fired = true; const y = s.group.rotation.y; this.world.ritual.ahuti(s.group.position.x + Math.sin(y) * 0.5, 0.95, s.group.position.z + Math.cos(y) * 0.5); }
+        if (c < 1) s.fired = false;
+      }
+      s.update(dt, this.t);
+    });
+    this.wildlife.update(dt, this.t, rg, spd, fired);
     if (this.beast) this.beast.update(dt);
+    // proximity blessings (free roam / endless): within 6m of a sage
+    if (this.mode === 'endless' && this.combat.player.alive) {
+      let near = null, bd = 6;
+      for (const s of this.sages) { const d = Math.hypot(rg.x - s.group.position.x, rg.z - s.group.position.z); if (d < bd) { bd = d; near = s; } }
+      if (near && near !== this.talk) { this.talk = near; this.talkT = 0; this.hud.dialogue(near.name, near.lines[this.talkLine++ % near.lines.length]); }
+      else if (this.talk) {
+        const d = Math.hypot(rg.x - this.talk.group.position.x, rg.z - this.talk.group.position.z);
+        if (d > 7) this.clearTalk();
+        else { this.talkT += dt; if (this.talkT > 8) { this.talkT = 0; this.hud.dialogue(this.talk.name, this.talk.lines[this.talkLine++ % this.talk.lines.length]); } }
+      }
+    } else if (this.talk) this.clearTalk();
     if (this.mode !== 'endless' || !this.combat.player.alive) return;
     if (!this.active) { this.timer -= dt; if (this.timer <= 0) this.beginWave(); return; }
     if (this.queue.length) { this.gap -= dt; if (this.gap <= 0) { this.spawnNext(); this.gap = 0.4; } return; }
@@ -77,6 +114,6 @@ export class Story {
 
   hudText() {
     if (this.mode !== 'endless') return '';
-    return `WAVE ${this.wave}  ·  ${this.combat.aliveCount() + this.queue.length} asuras  ·  ${this.combat.player.kills} slain`;
+    return `WAVE ${this.wave}  \u00b7  ${this.combat.aliveCount() + this.queue.length} asuras  \u00b7  ${this.combat.player.kills} slain`;
   }
 }
