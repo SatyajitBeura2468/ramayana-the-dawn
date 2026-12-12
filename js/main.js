@@ -58,7 +58,7 @@ function updateHud() {
 
 function updatePlayer(dt) {
   const p = combat.player; if (!p.alive) return;
-  const g = rama.group;
+  const g = rama.group, wasGround = pl.grounded;
   pl.yaw += ((keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0)) * 2.4 * dt;
   const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const run = (keys.ShiftLeft || keys.ShiftRight) && !p.aim;
@@ -68,6 +68,7 @@ function updatePlayer(dt) {
   pl.vy -= 24 * dt; g.position.y += pl.vy * dt;
   if (g.position.y <= 0) { g.position.y = 0; pl.vy = 0; pl.grounded = true; }
   world.resolve(g.position, 0.5);
+  world.waterStep(dt, g.position, Math.abs(f) * sp, !wasGround && pl.grounded);   // Phase 3.5: wading / jump splashes
   g.rotation.y = pl.yaw;
   rama.setMotion(Math.abs(f) * sp, f < 0 ? -1 : 1);
 }
@@ -177,6 +178,7 @@ async function boot() {
   rama = createRama(); rama.group.position.set(0, 0, 6); scene.add(rama.group);
   combat = new Combat(scene, camera, world, rama, audio, hud);
   story = new Story(combat, hud, world);
+  world.validate(renderer, camera);   // Phase 3.5: swap in stock materials if any custom shader fails to link
   buildSlots(); bindInput();
   show('loading', false); show('title', true); state = 'title';
   loop();
