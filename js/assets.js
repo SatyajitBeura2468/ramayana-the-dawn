@@ -8,7 +8,7 @@ const ph = (n, k) => `${PH}${n}/${n}_${k}_1k.jpg`;
 const TJ = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/';
 const KH = 'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Assets@main/Models/';
 
-// core:1 => loaded in Phase 1. Others are declared now so Phase 3 only flips the flag.
+// core:1 => loaded. world.js / characters.js flip extra flags at import time.
 export const TEX_DEFS = {
   floor:        { url: ph('leaves_forest_ground', 'diff'),   fb: '#3b4a24', rep: [70, 70], core: 1 },
   floorN:       { url: ph('leaves_forest_ground', 'nor_gl'), fb: '#8080ff', rep: [70, 70], linear: 1, core: 1 },
@@ -43,7 +43,16 @@ export const MODEL_DEFS = {
   stork:   { url: TJ + 'models/gltf/Stork.glb' }
 };
 
-export const A = { tex: {}, models: {}, offline: false };
+export const A = { tex: {}, models: {}, offline: false, glow: null };
+
+// Shared soft radial glow (sprites / point particles)
+(function () {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  A.glow = new THREE.CanvasTexture(c);
+})();
 
 function proc(def) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
