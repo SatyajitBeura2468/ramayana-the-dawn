@@ -1,4 +1,4 @@
-// Combat: bow, arrows, 5 Astras, Raksha shield, Sanjeevani, Tulsi shrines, enemy AI, particles, decals.
+// Combat: bow, arrows, 5 Astras, Raksha shield, Sanjeevani, Tulsi shrines, enemy AI, particles, decals. (Phase 3.5: water splashes, lastShot for wildlife.)
 import * as THREE from 'three';
 import { createEnemy, RES } from './characters.js';
 
@@ -66,7 +66,7 @@ const newPlayer = () => ({
 export class Combat {
   constructor(scene, camera, world, rama, audio, hud) {
     Object.assign(this, { scene, camera, world, rama, audio, hud });
-    this.enemies = []; this.proj = []; this.decals = []; this.fx = []; this.onKill = null; this.time = 0; this.lock = null; this.healTick = 0;
+    this.enemies = []; this.proj = []; this.decals = []; this.fx = []; this.onKill = null; this.time = 0; this.lock = null; this.healTick = 0; this.lastShot = -99;
     this.soft = softTex();
     this.parts = new Particles(scene, 900, this.soft);
     this.player = newPlayer();
@@ -163,7 +163,7 @@ export class Combat {
     const p = this.player, a = ASTRAS[p.arrow];
     if (!p.alive || !p.unlocked[p.arrow]) return false;
     if (p.energy < a.cost) { this.audio.empty(); this.hud.flash('#1b3a8a'); return false; }
-    p.energy -= a.cost;
+    p.energy -= a.cost; this.lastShot = this.time;      // wildlife (deer) reacts to shots
     const o = this.muzzle().clone(), t = this.aimPoint().clone();
     const v = this.launchVel(o, t, 28 + 42 * power);
     const mesh = this.makeArrow(p.arrow); mesh.position.copy(o); this.scene.add(mesh);
@@ -210,13 +210,18 @@ export class Combat {
 
   explode(pos, idx) {
     const a = ASTRAS[idx];
+    this.lastShot = this.time;
     this.parts.burst(pos, a.col, 60 + (idx === 5 ? 120 : 0), 9, 0.9, -3);
     this.audio.astra(idx); this.hud.shake(idx === 5 ? 0.7 : 0.25);
     const ring = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: a.col, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
     ring.position.copy(pos); this.scene.add(ring); this.fx.push({ mesh: ring, t: 0, dur: 0.45, to: a.rad });
-    if (this.decals.length > 24) { const d = this.decals.shift(); this.scene.remove(d.mesh); }
-    const dm = new THREE.Mesh(new THREE.CircleGeometry(a.rad * 0.5, 20), new THREE.MeshBasicMaterial({ map: this.scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    dm.rotation.x = -Math.PI / 2; dm.position.set(pos.x, 0.05, pos.z); this.scene.add(dm); this.decals.push({ mesh: dm, t: 12 });
+    // Astra landing on water: big splash (rings + droplets + sound) and no scorch decal on the surface
+    const wet = pos.y < 1.5 && this.world.splash && this.world.splash(pos.x, pos.z, 1.4 + a.rad * 0.18);
+    if (!wet) {
+      if (this.decals.length > 24) { const d = this.decals.shift(); this.scene.remove(d.mesh); }
+      const dm = new THREE.Mesh(new THREE.CircleGeometry(a.rad * 0.5, 20), new THREE.MeshBasicMaterial({ map: this.scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      dm.rotation.x = -Math.PI / 2; dm.position.set(pos.x, 0.05, pos.z); this.scene.add(dm); this.decals.push({ mesh: dm, t: 12 });
+    }
     for (const e of this.enemies) {
       if (e.dead) continue;
       _q.copy(e.group.position); _q.y += e.h * 0.5;
@@ -355,6 +360,12 @@ export class Combat {
       const dx = p.x - o.x, dz = p.z - o.z;
       if (dx * dx + dz * dz < o.r * o.r && p.y < 9) { if (q.idx) this.explode(p, q.idx); else this.parts.burst(p, 0xffe9a0, 6, 3, 0.3, -6); return true; }
     }
+    // arrow / Astra entering a pond or the Thunder Falls pool: splash + ripples
+    const wb = this.world.inWater ? this.world.inWater(p.x, p.z) : null;
+    if (wb && p.y <= wb.y + 0.03) {
+      if (q.idx) { p.y = wb.y + 0.05; this.explode(p, q.idx); } else this.world.splash(p.x, p.z, 0.9);
+      return true;
+    }
     if (p.y <= 0.05) { if (q.idx) this.explode(p, q.idx); else this.parts.burst(p, 0x8a6a3a, 5, 2, 0.3, -6); return true; }
     return false;
   }
@@ -372,6 +383,7 @@ export class Combat {
         if (Math.hypot(p.x - g.x, p.z - g.z) < e.r + 0.4 && p.y < g.y + e.h && p.y > g.y) { this.damage(e, 60); this.parts.burst(p, 0xffd24a, 20, 6, 0.5, 0); return true; }
       }
     }
+    if (p.y < 0.3 && this.world.inWater && this.world.splash(p.x, p.z, 0.8)) return true;   // bolt hits water
     return p.y < 0 || Math.hypot(p.x, p.z) > this.world.half + 30;
   }
 
