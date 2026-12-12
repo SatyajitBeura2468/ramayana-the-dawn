@@ -30,17 +30,32 @@ export const TEX_DEFS = {
   slate:        { url: ph('castle_wall_slates', 'diff'),     fb: '#2a2a32', rep: [2, 2] },
   volcanic:     { url: ph('volcanic_rock_tiles', 'diff'),    fb: '#3a2a26', rep: [2, 2] },
   water:        { url: TJ + 'textures/waternormals.jpg',     fb: '#8080ff', rep: [6, 6], linear: 1 },
-  lava:         { url: TJ + 'textures/lava/lavatile.jpg',    fb: '#d2531a', rep: [1, 1] }
+  lava:         { url: TJ + 'textures/lava/lavatile.jpg',    fb: '#d2531a', rep: [1, 1] },
+  // ---- Phase 3.5 (all core) ----
+  barkN:        { url: ph('bark_brown_02', 'nor_gl'),        fb: '#8080ff', rep: [1, 3], linear: 1, core: 1 },
+  sandstoneN:   { url: ph('large_sandstone_blocks_01', 'nor_gl'), fb: '#8080ff', rep: [2, 2], linear: 1, core: 1 },
+  volcanicN:    { url: ph('volcanic_rock_tiles', 'nor_gl'),  fb: '#8080ff', rep: [2, 2], linear: 1, core: 1 },
+  grass:        { url: ph('grass_ground', 'diff'),           fb: '#4a7a2a', rep: [8, 8], core: 1 },
+  grassN:       { url: ph('grass_ground', 'nor_gl'),         fb: '#8080ff', rep: [8, 8], linear: 1, core: 1 },
+  leaf:         { url: ph('leafy_grass', 'diff'),            fb: '#3f6a24', rep: [3, 3], core: 1 },
+  leafN:        { url: ph('leafy_grass', 'nor_gl'),          fb: '#8080ff', rep: [3, 3], linear: 1, core: 1 },
+  pebble:       { url: ph('ganges_river_pebbles', 'diff'),   fb: '#9a9080', rep: [4, 4], core: 1 },
+  pebbleN:      { url: ph('ganges_river_pebbles', 'nor_gl'), fb: '#8080ff', rep: [4, 4], linear: 1, core: 1 },
+  bamboo:       { url: ph('bamboo_wall', 'diff'),            fb: '#b9b070', rep: [1, 4], core: 1 },
+  mossLog:      { url: ph('moss_wood', 'diff'),              fb: '#4a5a30', rep: [1, 2], core: 1 },
+  cobble:       { url: ph('cobblestone_01', 'diff'),         fb: '#8a8478', rep: [3, 3], core: 1 },
+  cobbleN:      { url: ph('cobblestone_01', 'nor_gl'),       fb: '#8080ff', rep: [3, 3], linear: 1, core: 1 }
 };
 
 export const MODEL_DEFS = {
-  soldier: { url: TJ + 'models/gltf/Soldier.glb', core: 1 },
-  xbot:    { url: TJ + 'models/gltf/Xbot.glb', core: 1 },
-  cesium:  { url: KH + 'CesiumMan/glTF-Binary/CesiumMan.glb' },
-  fox:     { url: KH + 'Fox/glTF-Binary/Fox.glb' },
-  horse:   { url: TJ + 'models/gltf/Horse.glb' },
-  parrot:  { url: TJ + 'models/gltf/Parrot.glb' },
-  stork:   { url: TJ + 'models/gltf/Stork.glb' }
+  soldier:  { url: TJ + 'models/gltf/Soldier.glb', core: 1 },
+  xbot:     { url: TJ + 'models/gltf/Xbot.glb', core: 1 },
+  cesium:   { url: KH + 'CesiumMan/glTF-Binary/CesiumMan.glb' },
+  fox:      { url: KH + 'Fox/glTF-Binary/Fox.glb' },
+  horse:    { url: TJ + 'models/gltf/Horse.glb' },
+  parrot:   { url: TJ + 'models/gltf/Parrot.glb' },
+  stork:    { url: TJ + 'models/gltf/Stork.glb' },
+  flamingo: { url: TJ + 'models/gltf/Flamingo.glb', core: 1 }   // Phase 3.5 (procedural bird fallback in characters.js)
 };
 
 export const A = { tex: {}, models: {}, offline: false, glow: null };
