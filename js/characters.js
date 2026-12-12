@@ -1,10 +1,23 @@
 // Characters (Phase 3): upgraded Rama, Sages, differentiated Asuras, Subahu boss, Golden Illusion Beast, False Sage, wildlife.
+// Skins use TRIPLANAR mapping (no reliance on the Soldier rig's UV layout) and every model uses an explicit, measured world scale.
 import * as THREE from 'three';
 import { A, TEX_DEFS, MODEL_DEFS, cloneModel } from './assets.js';
 
 // Phase 3 assets (flags are read when main.js calls loadAssets, after all modules evaluate)
 ['leather', 'slate', 'volcanic', 'lava', 'metalR'].forEach(k => { TEX_DEFS[k].core = 1; });
 ['fox', 'cesium', 'horse', 'parrot', 'stork'].forEach(k => { MODEL_DEFS[k].core = 1; });
+
+// ---- Explicit world scales, derived from measuring the GLB files (native units -> world units) ----
+//  Soldier.glb  : 1.83 tall natively (Character node scale 0.01 on cm mesh)  -> scale 1
+//  Xbot.glb     : 1.81 tall natively                                         -> scale 1
+//  Fox.glb      : 155 long x 79 tall x 25 wide  -> 0.0155 = 2.4 long x 1.2 tall (stag-sized mystical beast)
+//  Horse.glb    : 322 long x 182 tall           -> 0.0085 = 2.7 long x 1.55 tall (real horse)
+//  Parrot.glb   : 100 long x 80 span            -> 0.016  = 1.6 long x 1.3 span (macaw, readable at flight height)
+//  Stork.glb    : 174 long x 197 span           -> 0.014  = 2.4 long x 2.8 span
+//  CesiumMan.glb: ~1.5 tall natively            -> 1.2     = 1.8 tall
+export const SIZE = { fox: 0.0155, horse: 0.0085, parrot: 0.016, stork: 0.014, cesium: 1.2 };
+// Triplanar tiles in Soldier bind-space units (centimetres): texture repeats every 1/tile cm.
+const TILE = { leather: 1 / 34, volcanic: 1 / 64, slate: 1 / 70 }, LAVA_TILE = 1 / 90;
 
 // Damage index order: [normal, agni, varuna, vayu, naga, brahma]. README values where stated; others tuned guesses.
 export const RES = {
@@ -41,10 +54,23 @@ const rp = (k, x = 2, y = 2) => {
 };
 const M = o => new THREE.MeshStandardMaterial(o);
 const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; };
-function fit(obj, len) {
-  const b = new THREE.Box3().setFromObject(obj), s = b.getSize(new THREE.Vector3());
-  let k = len / Math.max(s.x, s.y, s.z, 1e-3); if (!isFinite(k) || k <= 0) k = 1;
-  const w = new THREE.Group(); obj.scale.multiplyScalar(k); w.add(obj); return w;
+// Explicit-scale wrapper (no auto-fit)
+const scaled = (obj, k) => { const w = new THREE.Group(); obj.scale.setScalar(k); w.add(obj); return w; };
+
+// Triplanar projection in bind-pose space: texture sticks to the body (no stretching, no UV dependence).
+function triplanar(mat, tile, eTile, eOff) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTile = { value: tile }; sh.uniforms.uETile = { value: eTile || tile }; sh.uniforms.uEOff = eOff || { value: new THREE.Vector2() };
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'varying vec3 vTP;\nvarying vec3 vTN;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTP = position; vTN = normal;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'varying vec3 vTP;\nvarying vec3 vTN;\nuniform float uTile;\nuniform float uETile;\nuniform vec2 uEOff;\n' +
+        'vec4 triS(sampler2D t, float k, vec2 o){ vec3 b = pow(abs(normalize(vTN)), vec3(4.0)); b /= (b.x + b.y + b.z); vec3 p = vTP * k + vec3(o.x, o.y, o.x * 0.5);' +
+        ' return texture2D(t, p.zy) * b.x + texture2D(t, p.xz) * b.y + texture2D(t, p.xy) * b.z; }\nvoid main() {')
+      .replace('#include <map_fragment>', '#ifdef USE_MAP\nvec4 texelColor = triS(map, uTile, vec2(0.0)); texelColor = mapTexelToLinear(texelColor); diffuseColor *= texelColor;\n#endif')
+      .replace('#include <emissivemap_fragment>', '#ifdef USE_EMISSIVEMAP\nvec4 emissiveColor = triS(emissiveMap, uETile, uEOff); emissiveColor.rgb = emissiveMapTexelToLinear(emissiveColor).rgb; totalEmissiveRadiance *= emissiveColor.rgb;\n#endif');
+  };
 }
 
 class Anim {
@@ -151,15 +177,17 @@ export function createEnemy(type, mods = {}) {
   const def = ENEMY_TYPES[type], g = new THREE.Group(), fx = [], mats = [];
   const m = cloneModel(def.model || 'soldier');
   let model, anim;
-  const skinMap = def.skin ? rp(def.skin, 2, 2) : null;
-  let lavaT = null;
-  if (def.lava && A.tex.lava) { lavaT = A.tex.lava.clone(); lavaT.needsUpdate = true; lavaT.wrapS = lavaT.wrapT = THREE.RepeatWrapping; lavaT.repeat.set(2, 2); fx.push(dt => { lavaT.offset.y += dt * 0.15; lavaT.offset.x += dt * 0.05; }); }
+  const eOff = { value: new THREE.Vector2() };            // scrolling lava offset (shared by this enemy's materials)
+  if (def.lava && m) fx.push(dt => { eOff.value.y += dt * 0.15; eOff.value.x += dt * 0.05; });
   const prep = mat => {
     const x = mat.clone(); x.color.setHex(def.tint);
-    if (skinMap) x.map = skinMap;
+    if (def.skin && A.tex[def.skin]) {
+      x.map = A.tex[def.skin];
+      if (m) triplanar(x, TILE[def.skin], LAVA_TILE, eOff); else x.map = rp(def.skin, 2, 2);
+    }
     if (def.metal !== undefined) { x.metalness = def.metal; x.roughness = def.rough !== undefined ? def.rough : 0.5; }
     if (x.emissive) { x.emissive.setHex(def.emis || 0); x.emissiveIntensity = def.emisI || 1; }
-    if (lavaT) { x.emissiveMap = lavaT; x.emissive.setHex(0xffffff); x.emissiveIntensity = 0.9; }
+    if (def.lava && A.tex.lava) { x.emissiveMap = A.tex.lava; x.emissive.setHex(0xffffff); x.emissiveIntensity = 0.9; }
     if (def.alpha) { x.transparent = true; x.opacity = def.alpha; }
     x.needsUpdate = true; mats.push(x); return x;
   };
@@ -233,12 +261,12 @@ export function createEnemy(type, mods = {}) {
   };
 }
 
-// ---------- GOLDEN ILLUSION BEAST (Fox.glb) ----------
+// ---------- GOLDEN ILLUSION BEAST (Fox.glb, explicit scale 0.0155 => 2.4 long x 1.2 tall) ----------
 export function createGoldenBeast(scene) {
   const g = new THREE.Group(), m = cloneModel('fox'); let anim = null, model;
   const gold = [];
   if (m) {
-    model = fit(m.obj, 2.4);
+    model = scaled(m.obj, SIZE.fox);
     m.obj.traverse(o => { if (o.isMesh) { o.frustumCulled = false; const mat = o.material.clone(); mat.color.setHex(0xffd24a); mat.metalness = 0.9; mat.roughness = 0.25; mat.emissive.setHex(0xff9a20); mat.emissiveIntensity = 0.6; mat.map = null; o.material = mat; gold.push(mat); } });
     anim = new Anim(m.obj, m.anims, null);
   } else {
@@ -246,14 +274,12 @@ export function createGoldenBeast(scene) {
     const b = mesh(new THREE.SphereGeometry(0.5, 12, 8), mat, 0, 0.7, 0); b.scale.z = 1.8; model.add(b, mesh(new THREE.ConeGeometry(0.2, 0.5, 6), mat, 0, 0.9, 1.0));
   }
   g.add(model);
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffc040, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, map: A.glow || null })); glow.scale.set(4, 4, 1); glow.position.y = 0.9; g.add(glow);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffc040, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, map: A.glow || null })); glow.scale.set(4, 3, 1); glow.position.y = 0.7; g.add(glow);
   const ptl = new THREE.PointLight(0xffb030, 1.2, 16); ptl.position.y = 1.2; g.add(ptl);
   scene.add(g);
-  // sparkle trail
   const N = 90, pa = new Float32Array(N * 3), pl = new Float32Array(N), pv = new Float32Array(N * 3), geo = new THREE.BufferGeometry(); let cur = 0;
   geo.setAttribute('position', new THREE.BufferAttribute(pa, 3));
   const trail = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.28, color: 0xffd060, map: A.glow || null, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); trail.frustumCulled = false; scene.add(trail);
-  // glowing footprints
   const prints = [], pg = new THREE.CircleGeometry(0.35, 12).rotateX(-Math.PI / 2);
   for (let i = 0; i < 28; i++) { const p = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); p.position.y = 0.08; p.userData.life = 0; scene.add(p); prints.push(p); }
   let pi = 0, run = false, last = new THREE.Vector3(1e9, 0, 1e9), crimson = false, side = 1;
@@ -276,10 +302,10 @@ export function createGoldenBeast(scene) {
   return beast;
 }
 
-// ---------- FALSE SAGE (Act III disguise; CesiumMan rig) ----------
+// ---------- FALSE SAGE (Act III disguise; CesiumMan rig, explicit scale 1.2 => 1.8 tall) ----------
 export function createFalseSage() {
   const root = new THREE.Group(), m = cloneModel('cesium'); let anim = null, model; const mats = [];
-  if (m) { model = fit(m.obj, 1.8); m.obj.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material = o.material.clone(); mats.push(o.material); } }); anim = new Anim(m.obj, m.anims, null); anim.playAny(1); }
+  if (m) { model = scaled(m.obj, SIZE.cesium); m.obj.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material = o.material.clone(); mats.push(o.material); } }); anim = new Anim(m.obj, m.anims, null); anim.playAny(1); }
   else { model = primitive(0xb58a62); }
   root.add(model);
   const disguise = new THREE.Group();
@@ -294,19 +320,19 @@ export function createFalseSage() {
   };
 }
 
-// ---------- WILDLIFE (parrots, storks, horses) ----------
+// ---------- WILDLIFE (explicit scales: parrot 0.016, stork 0.014, horse 0.0085) ----------
 export function createWildlife(scene) {
   const birds = [], horses = [];
   for (let i = 0; i < 5; i++) {
     const key = i % 2 ? 'parrot' : 'stork', m = cloneModel(key); if (!m) continue;
-    const w = fit(m.obj, key === 'parrot' ? 0.8 : 1.5), a = new Anim(m.obj, m.anims, null); a.playAny(1);
+    const w = scaled(m.obj, SIZE[key]), a = new Anim(m.obj, m.anims, null); a.playAny(1);
     const c = [[0, -10], [110, -20], [-20, -60], [60, -90], [-100, -40]][i];
     const b = { w, a, cx: c[0], cz: c[1], r: 14 + i * 7, h: 14 + i * 3, sp: (0.18 + i * 0.03) * (i % 2 ? 1 : -1), ang: i * 1.3 };
     scene.add(w); birds.push(b);
   }
   for (const [x, z] of [[130, -32], [124, -37]]) {
     const m = cloneModel('horse'); if (!m) continue;
-    const w = fit(m.obj, 3), a = new Anim(m.obj, m.anims, null); a.playAny(0.05);
+    const w = scaled(m.obj, SIZE.horse), a = new Anim(m.obj, m.anims, null); a.playAny(0.05);
     w.position.set(x, 0, z); w.rotation.y = Math.random() * 6; w.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(w); horses.push({ w, a });
   }
   return {
