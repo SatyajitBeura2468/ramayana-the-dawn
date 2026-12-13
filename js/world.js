@@ -9,6 +9,7 @@ import { buildFlora } from './flora.js';
 import { buildAshram } from './ashram.js';
 import { buildDressing } from './dressing.js';
 import { makeFire } from './fire.js';
+import { heightAt, surfY, normalAt, GROUND_SIZE, GROUND_SEG } from './terrain.js';
 
 // Phase 2 needs these extra textures (flags are read when main.js calls loadAssets, after all modules evaluate).
 ['path', 'gorge', 'redSandstone', 'volcanic', 'slate', 'water'].forEach(k => { TEX_DEFS[k].core = 1; });
@@ -66,7 +67,7 @@ function ribbon(pts, w) {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
     let dx = b.x - a.x, dz = b.z - a.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     const nx = -dz * w / 2, nz = dx * w / 2, p = pts[i], v = i / (pts.length - 1);
-    pos.push(p.x + nx, 0.05, p.z + nz, p.x - nx, 0.05, p.z - nz); uv.push(0, v, 1, v);
+    pos.push(p.x + nx, surfY(p.x + nx, p.z + nz) + 0.07, p.z + nz, p.x - nx, surfY(p.x - nx, p.z - nz) + 0.07, p.z - nz); uv.push(0, v, 1, v);   // Phase 3.6a: path hugs the hills
     if (i < pts.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
   }
   const g = new THREE.BufferGeometry();
@@ -83,7 +84,9 @@ export function buildWorld(scene) {
   // Dry stone causeway over the Thunder Falls pool (deck: centre x = -10, 6.2 wide, z from -251 to -197, top surface at y = 0.3).
   // water.js uses onBridge to keep the bridge dry (no splashes); main.js uses groundY so Rama walks on top of the stone.
   W.onBridge = (x, z) => Math.abs(x + 10) < 3.2 && z > -251 && z < -197;
-  W.groundY = (x, z) => (W.onBridge(x, z) ? 0.3 : 0);
+  // Phase 3.6a: rolling terrain. heightAt = analytic field; groundY = height of the rendered ground triangles (0.3 on the bridge deck).
+  W.heightAt = heightAt; W.surfY = surfY; W.normalAt = normalAt;
+  W.groundY = (x, z) => (W.onBridge(x, z) ? 0.3 : surfY(x, z));
   scene.fog = new THREE.FogExp2(0xffc98a, 0.006);
   const glow = A.glow;
 
@@ -106,9 +109,26 @@ export function buildWorld(scene) {
   W.setAtmosphere = (n, d = 4) => { W.atmosphere.set(n, d); audio.setAct(n); };
 
   // ---- Ground + meadow discs (lush grass albedo/normal) ----
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), M({ map: T('floor'), normalMap: T('floorN'), roughness: 1, color: 0x9aa27a }));
-  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-  const disc = (r, y, mat, x, z) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 56), mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.receiveShadow = true; scene.add(m); return m; };
+  // Rolling terrain: 660 x 660, 140 x 140 cells, every vertex y = heightAt(x, z), height-tinted vertex colours, recomputed normals.
+  const gg = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_SEG, GROUND_SEG); gg.rotateX(-Math.PI / 2);
+  { const p = gg.attributes.position, col = new Float32Array(p.count * 3), c1 = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), h = heightAt(x, z); p.setY(i, h);
+      const sl = Math.hypot(heightAt(x + 2, z) - heightAt(x - 2, z), heightAt(x, z + 2) - heightAt(x, z - 2)) / 4;
+      const val = Math.min(1, Math.max(0, -h / 1.8)), top = Math.min(1, Math.max(0, (h - 2.5) / 4.5)), earth = Math.min(1, sl * 1.6);
+      c1.setRGB(0.92 - 0.2 * val + 0.2 * top + 0.12 * earth, 1.0 + 0.08 * val - 0.08 * top - 0.12 * earth, 0.88 - 0.1 * val - 0.12 * top - 0.12 * earth);   // valleys: richer moss, crests: sun-warmed earth
+      col[i * 3] = c1.r; col[i * 3 + 1] = c1.g; col[i * 3 + 2] = c1.b;
+    }
+    gg.setAttribute('color', new THREE.BufferAttribute(col, 3)); p.needsUpdate = true; gg.computeVertexNormals(); }
+  const ground = new THREE.Mesh(gg, M({ map: rep('floor', 58, 58), normalMap: rep('floorN', 58, 58), roughness: 1, color: 0x9aa27a, vertexColors: true }));
+  ground.receiveShadow = true; scene.add(ground); W.ground = ground;
+  // Meadow / mud discs follow the terrain (ring geometry with every vertex lifted onto the ground surface).
+  const disc = (r, y, mat, x, z) => {
+    const g = new THREE.RingGeometry(0.01, r, 56, Math.max(8, Math.round(r / 2.2))); g.rotateX(-Math.PI / 2); const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, surfY(x + p.getX(i), z + p.getZ(i)) + y + 0.03);
+    p.needsUpdate = true; g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat); m.position.set(x, 0, z); m.receiveShadow = true; scene.add(m); return m;
+  };
   const polyMat = o => M({ roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, ...o });
   const soft = o => polyMat({ transparent: true, alphaMap: fadeTex(), ...o });
   disc(58, 0.015, soft({ map: rep('grass', 22, 22), normalMap: rep('grassN', 22, 22), color: 0xc4d4a0 }), ZONES.ashram[0], ZONES.ashram[1]);
@@ -144,7 +164,7 @@ export function buildWorld(scene) {
   for (let i = 0; i < 96; i++) {
     const a = i / 96 * Math.PI * 2 + rng() * 0.04, r = 284 + rng() * 14, m = new THREE.Mesh(rg[i % 4], rockMat);
     const sx = 10 + rng() * 10, sy = 9 + rng() * 14, sz = 10 + rng() * 10;
-    m.scale.set(sx, sy, sz); m.position.set(Math.cos(a) * r, sy * 0.3, Math.sin(a) * r); m.rotation.y = rng() * 6.28; m.castShadow = m.receiveShadow = true; scene.add(m);
+    m.scale.set(sx, sy, sz); m.position.set(Math.cos(a) * r, heightAt(Math.cos(a) * r, Math.sin(a) * r) + sy * 0.3, Math.sin(a) * r); m.rotation.y = rng() * 6.28; m.castShadow = m.receiveShadow = true; scene.add(m);
     W.obstacles.push({ x: m.position.x, z: m.position.z, r: sx * 0.8 });
   }
 
@@ -184,7 +204,7 @@ export function buildWorld(scene) {
   const char = pbr('bark', 1, 1, { color: 0x3a2e28 });
   const limb = (parent, len, r0, r1, rx, rz, y) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 6).translate(0, len / 2, 0), char); m.position.y = y; m.rotation.set(rx, 0, rz); m.castShadow = true; parent.add(m); return m; };
   const gnarled = (x, z, s) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); g.rotation.y = rng() * 6;
+    const g = new THREE.Group(); g.position.set(x, surfY(x, z), z); g.scale.setScalar(s); g.rotation.y = rng() * 6;
     limb(g, 6, 0.9, 0.4, 0.08 * (rng() - 0.5) * 4, 0.12, 0);
     for (let i = 0; i < 4; i++) { const b = limb(g, 3 + rng() * 2, 0.25, 0.08, 0.5 + rng() * 0.8, 0, 4.5 + rng()); b.rotation.y = i * 1.6 + rng(); b.rotation.order = 'YXZ'; }
     scene.add(g); W.obstacles.push({ x, z, r: 0.9 * s });
@@ -198,7 +218,7 @@ export function buildWorld(scene) {
   const basalt = pbr('volcanic', 1, 3, { color: 0x6a6460, roughness: 0.7 });
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * 6.28 + 0.4, r = 26 + rng() * 5, h = 7 + rng() * 6, x = bx + Math.cos(a) * r, z = bz + Math.sin(a) * r;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, h, 6), basalt); m.position.set(x, h / 2, z); m.rotation.y = rng() * 3; m.castShadow = true; scene.add(m); W.obstacles.push({ x, z, r: 1.9 });
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, h, 6), basalt); m.position.set(x, surfY(x, z) + h / 2, z); m.rotation.y = rng() * 3; m.castShadow = true; scene.add(m); W.obstacles.push({ x, z, r: 1.9 });
   }
   const ax = bx + 3, az = bz + 3, stone = pbr('sandstone', 2, 2);
   const altar = new THREE.Group(); altar.position.set(ax, 0, az); scene.add(altar);
