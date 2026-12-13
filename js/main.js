@@ -13,8 +13,9 @@ const show = (id, v = true) => $(id).classList.toggle('hidden', !v);
 let state = 'loading', paused = false, shakeAmt = 0, waypoint = null;
 let renderer, scene, camera, world, rama, combat, story;
 const keys = {};
+let shiftHeld = false;   // Phase 3.6a: mirrors e.shiftKey on every key event so Shift can never stick or be missed
 const set = { sens: 1, mouse: true };
-const pl = { yaw: Math.PI, pitch: 0.25, vy: 0, grounded: true };
+const pl = { yaw: Math.PI, pitch: 0.25, vy: 0, grounded: true, speed: 0, sprint: false };
 const clock = new THREE.Clock();
 
 const hud = {
@@ -59,19 +60,25 @@ function updateHud() {
 function updatePlayer(dt) {
   const p = combat.player; if (!p.alive) return;
   const g = rama.group, wasGround = pl.grounded;
-  pl.yaw += ((keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0)) * 2.4 * dt;
-  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
-  const run = (keys.ShiftLeft || keys.ShiftRight) && !p.aim;
-  const sp = (run ? 10 : 6) * (p.aim ? 0.55 : 1) * (f < 0 ? 0.6 : 1) * (p.drawing ? 0.7 : 1);
+  // Phase 3.6a: WASD and Arrow keys both work; Shift sprints reliably (11.5 vs walk 6.0).
+  pl.yaw += ((keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0)) * 2.4 * dt;
+  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const shift = !!(keys.ShiftLeft || keys.ShiftRight || shiftHeld);
+  const run = shift && !p.aim;
+  const sp = (run ? 11.5 : 6) * (p.aim ? 0.55 : 1) * (f < 0 ? 0.6 : 1) * (p.drawing ? 0.7 : 1);
   g.position.x += Math.sin(pl.yaw) * f * sp * dt; g.position.z += Math.cos(pl.yaw) * f * sp * dt;
   if (keys.Space && pl.grounded) { pl.vy = 8; pl.grounded = false; }
   pl.vy -= 24 * dt; g.position.y += pl.vy * dt;
-  const gy = world.groundY(g.position.x, g.position.z);   // 0 on open ground, 0.3 on top of the Thunder Falls stone bridge
+  let gy = world.groundY(g.position.x, g.position.z);   // rolling terrain height (0.3 on top of the Thunder Falls stone bridge)
+  if (wasGround && pl.vy <= 0 && g.position.y - gy < 0.5 && g.position.y > gy) g.position.y = gy;   // stick to the ground when running downhill (no fake "mid-air")
   if (g.position.y <= gy) { g.position.y = gy; pl.vy = 0; pl.grounded = true; }
   world.resolve(g.position, 0.5);
-  world.waterStep(dt, g.position, Math.abs(f) * sp, !wasGround && pl.grounded);   // Phase 3.5: wading / jump splashes
+  gy = world.groundY(g.position.x, g.position.z); if (pl.grounded) g.position.y = gy;   // re-ground after collision pushes
+  const speed = Math.abs(f) * sp;
+  pl.speed = speed; pl.sprint = run && Math.abs(f) > 0;
+  world.waterStep(dt, g.position, speed, !wasGround && pl.grounded);   // Phase 3.5: wading / jump splashes
   g.rotation.y = pl.yaw;
-  rama.setMotion(Math.abs(f) * sp, f < 0 ? -1 : 1);
+  rama.setMotion(speed, f < 0 ? -1 : 1, pl.sprint);
 }
 
 const _t = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3();
@@ -82,11 +89,11 @@ function updateCamera(dt) {
   const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw), rx = -fz, rz = fx, cp = Math.cos(pl.pitch), sp = Math.sin(pl.pitch);
   _want.set(_t.x - fx * dist * cp + rx * side, _t.y + dist * sp, _t.z - fz * dist * cp + rz * side);
   camera.position.lerp(_want, 1 - Math.exp(-14 * dt));
-  if (camera.position.y < 0.4) camera.position.y = 0.4;
+  const camFloor = world.groundY(camera.position.x, camera.position.z) + 0.5; if (camera.position.y < camFloor) camera.position.y = camFloor;   // never dip below the hills
   _look.set(_t.x + fx * 10, _t.y - sp * 10, _t.z + fz * 10);
   if (shakeAmt > 0.001) { camera.position.x += (Math.random() - 0.5) * shakeAmt; camera.position.y += (Math.random() - 0.5) * shakeAmt; shakeAmt *= Math.exp(-8 * dt); }
   camera.lookAt(_look);
-  const fov = p.aim ? 50 : 60;
+  const fov = p.aim ? 50 : pl.sprint ? 66 : 60;   // wider FOV while sprinting
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-8 * dt)); camera.updateProjectionMatrix(); }
 }
 
@@ -98,7 +105,7 @@ function titleCamera(t) {
 function startEndless() {
   audio.init(); audio.conch();
   show('title', false); show('hud', true); state = 'play';
-  rama.group.position.set(0, 0, 6); pl.yaw = Math.PI; pl.pitch = 0.25;
+  rama.group.position.set(0, world.groundY(0, 6), 6); pl.yaw = Math.PI; pl.pitch = 0.25; pl.vy = 0; pl.grounded = true; pl.speed = 0; pl.sprint = false;
   combat.reset(true); story.startEndless(); hud.setWaypoint(null); show('gameover', false);
   camera.position.set(0, 4, 12);
 }
@@ -112,7 +119,8 @@ function setPause(v) {
 
 function bindInput() {
   addEventListener('keydown', e => {
-    if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    shiftHeld = e.shiftKey;   // re-sync Shift on EVERY keydown (even repeats) so it never sticks or misses
     if (!$('credits').classList.contains('hidden')) { if (e.code === 'Escape' || e.code === 'Space') toTitle(); return; }
     if (e.repeat) return;
     keys[e.code] = true;
@@ -129,11 +137,12 @@ function bindInput() {
     const m = /^Digit([0-5])$/.exec(e.code); if (m) combat.selectArrow(+m[1]);
   });
   addEventListener('keyup', e => {
-    keys[e.code] = false;
+    keys[e.code] = false; shiftHeld = e.shiftKey;
+    if (e.code === 'Shift' || e.key === 'Shift') { keys.ShiftLeft = false; keys.ShiftRight = false; shiftHeld = false; }
     if (e.code === 'KeyE' && state === 'play') combat.releaseDraw();
     if (e.code === 'KeyF') combat.player.rapid = false;
   });
-  addEventListener('blur', () => { Object.keys(keys).forEach(k => { keys[k] = false; }); if (combat) { combat.player.rapid = false; combat.player.drawing = false; } });
+  addEventListener('blur', () => { shiftHeld = false; Object.keys(keys).forEach(k => { keys[k] = false; }); if (combat) { combat.player.rapid = false; combat.player.drawing = false; } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
   renderer.domElement.addEventListener('click', () => { if (state === 'play' && !paused && set.mouse && !document.pointerLockElement) renderer.domElement.requestPointerLock(); });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && state === 'play' && !paused && $('settings').classList.contains('hidden')) setPause(true); });
@@ -159,7 +168,7 @@ function loop() {
   if (state === 'title' || state === 'loading') { world.update(dt, t, new THREE.Vector3(0, 0, -10)); titleCamera(t); }
   else if (!paused) {
     story.update(dt); updatePlayer(dt); combat.update(dt);
-    rama.update(dt, Math.abs(((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0)) * 6));
+    rama.update(dt, pl.speed);   // actual movement speed (walk 6, sprint 11.5)
     world.update(dt, t, rama.group.position); updateCamera(dt); updateHud();
   }
   world.followCamera(camera);
