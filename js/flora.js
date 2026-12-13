@@ -43,6 +43,7 @@ function frondGeo() {
 export function buildFlora(scene, W, X) {
   const { rng, ZONES, dense, water } = X, D = new THREE.Object3D(), Co = new THREE.Color();
   W.flowerSpots = [];
+  const gy = (x, z) => W.groundY(x, z);   // Phase 3.6a: everything stands on the rolling terrain
   const nearPath = (x, z, pad) => { const p2 = pad * pad; for (let i = 0; i < dense.length; i++) { const dx = dense[i].x - x, dz = dense[i].z - z; if (dx * dx + dz * dz < p2) return true; } return false; };
   const zd = (x, z, k) => Math.hypot(x - ZONES[k][0], z - ZONES[k][1]);
   const inFalls = (x, z) => z < -180 && Math.abs(x + 15) < 90;
@@ -60,7 +61,7 @@ export function buildFlora(scene, W, X) {
   while (n < NS && tries++ < 30000) {
     const a = rng() * 6.2832, r = Math.sqrt(rng()) * 262, x = C(a) * r, z = S(a) * r, s = 0.9 + rng() * 0.6;
     if (!treeOk(x, z, 1.4 * s)) continue;
-    D.position.set(x, 0, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
+    D.position.set(x, gy(x, z) - 0.15 * s, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
     sT.setMatrixAt(n, D.matrix); sC.setMatrixAt(n, D.matrix); sC.setColorAt(n, Co.setHSL(0.24 + rng() * 0.09, 0.42 + rng() * 0.2, 0.34 + rng() * 0.14));
     placed.push({ x, z, r: 1.4 * s }); salPos.push([x, z, s]); W.obstacles.push({ x, z, r: 0.75 * s }); n++;
   }
@@ -80,7 +81,7 @@ export function buildFlora(scene, W, X) {
     else { const a = rng() * 6.28, d = 32 + rng() * 10; x = ZONES.ashram[0] + C(a) * d; z = ZONES.ashram[1] + S(a) * d; }
     const s = 0.9 + rng() * 0.4;
     if (Math.hypot(x, z) > 255 || zd(x, z, 'ashram') < 31 || zd(x, z, 'glade') < 40 || zd(x, z, 'banyan') < 44 || inFalls(x, z) || nearPath(x, z, 4.5) || waterNear(x, z, 4) || !free(x, z, 1.6 * s)) continue;
-    D.position.set(x, 0, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
+    D.position.set(x, gy(x, z) - 0.1 * s, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
     pT.setMatrixAt(n2, D.matrix); pC.setMatrixAt(n2, D.matrix); pB.setMatrixAt(n2, D.matrix);
     pC.setColorAt(n2, Co.setHSL(0.26 + rng() * 0.06, 0.45, 0.38)); pB.setColorAt(n2, Co.setHex(n2 < 44 ? bcol[rng() < 0.55 ? 0 : 1] : bcol[2]));
     placed.push({ x, z, r: 1.6 * s }); W.obstacles.push({ x, z, r: 0.5 * s }); n2++;
@@ -100,7 +101,7 @@ export function buildFlora(scene, W, X) {
     if (nearPath(cx, cz, 6) || waterNear(cx, cz, 3)) continue;
     let k = 0; while (k < 10 && nb < NB) {
       const x = cx + (rng() - 0.5) * 5, z = cz + (rng() - 0.5) * 5, s = 0.8 + rng() * 0.5;
-      D.position.set(x, 0, z); D.scale.set(s, s, s); D.rotation.set((rng() - 0.5) * 0.12, rng() * 6.28, (rng() - 0.5) * 0.12); D.updateMatrix();
+      D.position.set(x, gy(x, z), z); D.scale.set(s, s, s); D.rotation.set((rng() - 0.5) * 0.12, rng() * 6.28, (rng() - 0.5) * 0.12); D.updateMatrix();
       bS.setMatrixAt(nb, D.matrix); bL.setMatrixAt(nb, D.matrix); const tc = Co.setHSL(0.17 + rng() * 0.08, 0.4, 0.55 + rng() * 0.15); bS.setColorAt(nb, tc); bL.setColorAt(nb, Co.setHSL(0.24 + rng() * 0.06, 0.5, 0.45)); nb++; k++;
     }
     W.obstacles.push({ x: cx, z: cz, r: 2.4 });
@@ -114,7 +115,7 @@ export function buildFlora(scene, W, X) {
     while (k < 17 && tries++ < 5000) {
       const a = rng() * 6.28, r = Math.sqrt(rng()) * 255, x = C(a) * r, z = S(a) * r, s = 0.8 + rng() * 1.4;
       if (zd(x, z, 'ashram') < 36 || zd(x, z, 'glade') < 40 || zd(x, z, 'banyan') < 44 || inFalls(x, z) || nearPath(x, z, 4.5) || waterNear(x, z, 3) || !free(x, z, 1.5 * s)) continue;
-      D.position.set(x, s * 0.3, z); D.scale.set(s * 1.15, s * 0.75, s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix(); m.setMatrixAt(k, D.matrix);
+      D.position.set(x, gy(x, z) + s * 0.3 - 0.1 * s, z); D.scale.set(s * 1.15, s * 0.75, s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix(); m.setMatrixAt(k, D.matrix);
       m.setColorAt(k, Co.setHSL(0.2 + rng() * 0.08, 0.15 + rng() * 0.2, 0.55 + rng() * 0.2));
       placed.push({ x, z, r: 1.5 * s }); boul.push([x, z, s]); if (s > 1.2) W.obstacles.push({ x, z, r: 0.85 * s }); k++;
     }
@@ -126,7 +127,8 @@ export function buildFlora(scene, W, X) {
   while (nl < NL && tries++ < 8000) {
     const a = rng() * 6.28, r = Math.sqrt(rng()) * 250, x = C(a) * r, z = S(a) * r, s = 0.8 + rng() * 0.6, yaw = rng() * 6.28;
     if (zd(x, z, 'ashram') < 36 || zd(x, z, 'glade') < 40 || zd(x, z, 'banyan') < 44 || inFalls(x, z) || nearPath(x, z, 5) || waterNear(x, z, 3) || !free(x, z, 3 * s)) continue;
-    D.position.set(x, 0.4 * s, z); D.scale.set(s, s, s); D.rotation.set(0, yaw, (rng() - 0.5) * 0.1); D.updateMatrix(); logs.setMatrixAt(nl, D.matrix);
+    const lx = C(yaw) * 2.5 * s, lz = -S(yaw) * 2.5 * s, g1 = gy(x + lx, z + lz), g2 = gy(x - lx, z - lz);   // log axis is local +X: pitch it along the slope
+    D.position.set(x, (g1 + g2) / 2 + 0.4 * s - 0.05, z); D.scale.set(s, s, s); D.rotation.set(0, yaw, Math.atan2(g1 - g2, 5 * s) + (rng() - 0.5) * 0.06); D.updateMatrix(); logs.setMatrixAt(nl, D.matrix);
     placed.push({ x, z, r: 3 * s }); for (const d of [-1.8, 0, 1.8]) W.obstacles.push({ x: x + C(yaw) * d * s, z: z - S(yaw) * d * s, r: 0.55 * s }); nl++;
   }
   logs.count = nl; scene.add(logs);
@@ -147,7 +149,7 @@ export function buildFlora(scene, W, X) {
     for (let k = 0; k < cnt && gn < NG; k++) {
       const a = rng() * 6.28, d = Math.sqrt(rng()) * pr, x = px + C(a) * d, z = pz + S(a) * d;
       if (!grassOk(x, z)) continue;
-      const s = 0.8 + rng() * 1.0; D.position.set(x, 0, z); D.scale.set(s, s * (0.8 + rng() * 0.6), s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
+      const s = 0.8 + rng() * 1.0; D.position.set(x, gy(x, z) - 0.02, z); D.scale.set(s, s * (0.8 + rng() * 0.6), s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
       gI.setMatrixAt(gn, D.matrix); gI.setColorAt(gn, Co.setRGB(0.8 + rng() * 0.3, 0.9 + rng() * 0.2, 0.7 + rng() * 0.2)); gn++;
     }
   }
@@ -167,7 +169,7 @@ export function buildFlora(scene, W, X) {
     const pal = fcol[kind], hex = pal[(rng() * pal.length) | 0], cnt = 6 + ((rng() * 9) | 0); W.flowerSpots.push([cx, cz]);
     for (let k = 0; k < cnt && nf < NF; k++) {
       const a = rng() * 6.28, d = rng() * 1.6, x = cx + C(a) * d, z = cz + S(a) * d; if (!grassOk(x, z)) continue;
-      const s = 0.7 + rng() * 0.7; D.position.set(x, 0, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
+      const s = 0.7 + rng() * 0.7; D.position.set(x, gy(x, z) - 0.02, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
       stems.setMatrixAt(nf, D.matrix); heads.setMatrixAt(nf, D.matrix); heads.setColorAt(nf, Co.setHex(hex)); nf++;
     }
   }
@@ -180,7 +182,7 @@ export function buildFlora(scene, W, X) {
     if (!base) break;
     const a = rng() * 6.28, d = 1.3 + rng() * 2.0 * base[2], x = base[0] + C(a) * d, z = base[1] + S(a) * d;
     if (nearPath(x, z, 3) || waterNear(x, z, 2)) continue;
-    const s = 0.8 + rng() * 0.9; D.position.set(x, 0, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
+    const s = 0.8 + rng() * 0.9; D.position.set(x, gy(x, z) - 0.02, z); D.scale.setScalar(s); D.rotation.set(0, rng() * 6.28, 0); D.updateMatrix();
     fern.setMatrixAt(nfr, D.matrix); fern.setColorAt(nfr, Co.setRGB(0.8 + rng() * 0.4, 0.9 + rng() * 0.25, 0.7 + rng() * 0.2)); nfr++;
   }
   fern.count = nfr; scene.add(fern);
