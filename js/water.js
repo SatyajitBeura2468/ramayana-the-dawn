@@ -119,7 +119,8 @@ export function buildWater(scene, W, rng) {
   let rc = 0;
   const spawnRing = (x, y, z, R, delay) => { const r = rings[rc++ % rings.length]; r.m.position.set(x, y, z); r.t = 0; r.d = 1.1 + R * 0.25; r.delay = delay; r.R = R; r.on = true; };
   const DN = 180, DP = new Pts(scene, DN, { additive: true }), dv = new Float32Array(DN * 3), dl = new Float32Array(DN), dby = new Float32Array(DN); let dc = 0, sndT = 0;
-  W.inWater = (x, z) => { for (const b of bodies) { const dx = x - b.x, dz = z - b.z; if (dx * dx + dz * dz < b.r * b.r) return b; } return null; };
+  // The stone causeway over the Thunder Falls pool is dry: no water (and so no splash) under Rama's feet or arrows while on it.
+  W.inWater = (x, z) => { if (W.onBridge && W.onBridge(x, z)) return null; for (const b of bodies) { const dx = x - b.x, dz = z - b.z; if (dx * dx + dz * dz < b.r * b.r) return b; } return null; };
   W.splash = (x, z, s = 1) => {
     const b = W.inWater(x, z); if (!b) return false;
     const nr = s < 0.45 ? 1 : s < 1.2 ? 2 : 3;

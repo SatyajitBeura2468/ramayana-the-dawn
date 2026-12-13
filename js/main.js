@@ -66,7 +66,8 @@ function updatePlayer(dt) {
   g.position.x += Math.sin(pl.yaw) * f * sp * dt; g.position.z += Math.cos(pl.yaw) * f * sp * dt;
   if (keys.Space && pl.grounded) { pl.vy = 8; pl.grounded = false; }
   pl.vy -= 24 * dt; g.position.y += pl.vy * dt;
-  if (g.position.y <= 0) { g.position.y = 0; pl.vy = 0; pl.grounded = true; }
+  const gy = world.groundY(g.position.x, g.position.z);   // 0 on open ground, 0.3 on top of the Thunder Falls stone bridge
+  if (g.position.y <= gy) { g.position.y = gy; pl.vy = 0; pl.grounded = true; }
   world.resolve(g.position, 0.5);
   world.waterStep(dt, g.position, Math.abs(f) * sp, !wasGround && pl.grounded);   // Phase 3.5: wading / jump splashes
   g.rotation.y = pl.yaw;
