@@ -112,7 +112,7 @@ export class Combat {
   raksha() {
     const p = this.player;
     if (!p.alive || p.shieldCd > 0 || p.energy < 25) { this.audio.empty(); return; }
-    p.energy -= 25; p.shieldT = 1.4; p.shieldCd = 6; this.audio.shield();
+    p.energy -= 25; p.shieldT = 1.4; p.shieldCd = 6; this.audio.shield(); this.rama.onShield && this.rama.onShield();   // 0.4 s dual-arm sweep
   }
 
   muzzle() {
@@ -164,6 +164,7 @@ export class Combat {
     if (!p.alive || !p.unlocked[p.arrow]) return false;
     if (p.energy < a.cost) { this.audio.empty(); this.hud.flash('#1b3a8a'); return false; }
     p.energy -= a.cost; this.lastShot = this.time;      // wildlife (deer) reacts to shots
+    this.rama.onFire && this.rama.onFire();              // Phase 3.6b: crisp release snap
     const o = this.muzzle().clone(), t = this.aimPoint().clone();
     const v = this.launchVel(o, t, 28 + 42 * power);
     const mesh = this.makeArrow(p.arrow); mesh.position.copy(o); this.scene.add(mesh);
@@ -178,11 +179,12 @@ export class Combat {
     let a = amt;
     if (e.shield > 0) { const s = Math.min(e.shield, a); e.shield -= s; a -= s; }
     e.hp -= a; e.flash = 0.12; this.audio.hit();
+    if (a > 0 && e.stag < 0.1) e.stag = 0.25;   // Phase 3.6b: torso + head snap back
     if (e.hp <= 0) this.kill(e);
   }
   dot(e, amt) { if (e.dead) return; e.hp -= amt; if (e.hp <= 0) this.kill(e); }
   kill(e) {
-    e.dead = true; e.deathT = 0;
+    e.dead = true; e.deathT = 0; e.atkT = -1; e.castT = -1; e.anim.play('idle', 0.15, 1);
     const p = this.player; p.energy = Math.min(100, p.energy + 8); p.kills++;
     this.audio.kill();
     _v.copy(e.group.position); _v.y += e.h * 0.5;
@@ -194,7 +196,7 @@ export class Combat {
     const p = this.player;
     if (!p.alive || p.invuln > 0) return;
     if (p.shieldT > 0) { this.audio.reflect(); return; }
-    p.hp -= d; p.lastHit = this.time;
+    p.hp -= d; p.lastHit = this.time; this.rama.onHit && this.rama.onHit();   // 0.2 s torso flinch
     this.audio.hurt(); this.hud.flash('#a01010'); this.hud.shake(0.15);
     if (p.hp <= 0) this.playerDown();
   }
@@ -286,9 +288,11 @@ export class Combat {
   updateEnemy(e, dt) {
     const g = e.group, pl = this.rama.group.position;
     if (e.dead) {
-      e.deathT += dt; g.rotation.x = Math.min(Math.PI / 2, e.deathT * 3);
-      const dgy = this.world.groundY(g.position.x, g.position.z);
-      g.position.y = dgy + (e.deathT > 1 ? -(e.deathT - 1) * 0.8 : 0); e.anim.update(0, 0); return;
+      // Phase 3.6b collapse: 0-0.55 s knees buckle + hips drop (AsuraRig), then it topples BACKWARD onto the ground (group tilt about its own x axis)
+      e.deathT += dt; const tp = Math.min(1, Math.max(0, (e.deathT - 0.5) / 0.6)), P = e.pose;
+      P.dead = true; P.deathT = e.deathT; g.rotation.x = -(Math.PI / 2) * tp * tp;
+      const dgy = this.world.groundY(g.position.x, g.position.z), sc = e.def.scale;
+      g.position.y = dgy + 0.22 * sc * tp + (e.deathT > 1.3 ? -(e.deathT - 1.3) * 0.8 : 0); e.anim.update(0, 0); return;
     }
     const s = e.status;
     if (s.burn > 0) { s.burn -= dt; this.dot(e, 8 * dt); }
@@ -300,12 +304,35 @@ export class Combat {
     g.rotation.y = Math.atan2(dx, dz);
     let sp = e.speed * (s.slow > 0 ? 0.4 : 1), dir = 1;
     if (s.stun > 0) sp = 0;
+    if (e.stag > 0) e.stag -= dt;
     const reach = e.r + 0.9;
     if (e.def.ranged) {
       if (dist < 9) dir = -0.6; else if (dist < 16) sp = 0;
-      if (s.stun <= 0 && dist > 9 && dist < 26 && e.cd <= 0) { this.enemyBolt(e); e.cd = e.def.boss ? 1.4 : 2.6; }
-    } else if (dist <= reach) sp = 0;
-    if (s.stun <= 0 && dist <= reach + 0.3 && e.atk <= 0 && !e.def.ranged) { this.hurtPlayer(e.dmg); e.atk = 1.1; }
+      if (s.stun > 0 && e.castT >= 0) { e.castT = -1; e.cd = 0.8; }                                   // a stun breaks the cast
+      if (e.castT >= 0) {                                                                              // Phase 3.6b: 0.45 s cast (arms overhead, torso arch) THEN the shadow bolt
+        sp = 0; e.castT += dt;
+        if (e.castT >= 0.45) { this.enemyBolt(e); e.castT = -1; e.cd = e.def.boss ? 1.4 : 2.6; }
+      } else if (s.stun <= 0 && dist > 9 && dist < 26 && e.cd <= 0) { e.castT = 0.0001; e.cd = 99; sp = 0; }
+    } else {
+      if (dist <= reach) sp = 0;
+      if (e.atkT >= 0) sp = 0;
+      // Phase 3.6b: telegraphed 0.75 s melee: wind-up 0-0.35, smash 0.35-0.5 (damage lands at 0.42 ONLY if Rama is still in reach and not airborne), recovery 0.5-0.75
+      if (e.atkT < 0 && s.stun <= 0 && dist <= reach + 0.3 && e.atk <= 0) { e.atkT = 0.0001; e.atk = 1.1; e.hitDone = false; }
+      if (e.atkT >= 0) {
+        if (s.stun > 0) e.atkT = -1;                                                                   // stun interrupts the swing
+        else {
+          e.atkT += dt;
+          if (e.atkT >= 0.35 && e.atkT < 0.5 && dist > e.r * 0.5 + 0.3) { g.position.x += dx / dist * 5 * dt; g.position.z += dz / dist * 5 * dt; }   // forward lunge
+          if (!e.hitDone && e.atkT >= 0.42) {
+            e.hitDone = true;
+            if (dist <= reach + 0.5 && this.rama.group.position.y - this.world.groundY(pl.x, pl.z) < 0.5) this.hurtPlayer(e.dmg);   // jump or sidestep and it whiffs
+            _v.set(g.position.x + dx / dist * (e.r + 0.5), g.position.y + 0.1, g.position.z + dz / dist * (e.r + 0.5)); this.parts.burst(_v, 0xc8b090, 14, 3.2, 0.7, -2);   // dust burst
+            if (this.audio.noise) this.audio.noise(0.3, 0.22, 700, 'bandpass', 2600);                    // swing whoosh
+          }
+          if (e.atkT >= 0.75) e.atkT = -1;
+        }
+      }
+    }
     g.position.x += (dx / dist * sp * dir + e.kb.x) * dt; g.position.z += (dz / dist * sp * dir + e.kb.z) * dt;
     const kd = Math.max(0, 1 - 4 * dt); e.kb.x *= kd; e.kb.z *= kd;
     for (const o of this.enemies) {
@@ -316,6 +343,7 @@ export class Combat {
     this.world.resolve(g.position, e.r);
     g.position.y = this.world.groundY(g.position.x, g.position.z);   // Phase 3.6a: asuras follow the hills
     if (s.stun > 0 || sp < 0.2) e.anim.play('idle', 0.2, 1); else e.anim.play(sp > 5 ? 'run' : 'walk', 0.2, Math.max(0.6, sp / 4));
+    const P = e.pose; P.atkT = e.atkT; P.castT = e.castT; P.stag = Math.max(0, e.stag); P.stagAmp = e.def.boss ? 0.45 : 1; P.stun = s.stun > 0; P.dead = false;
     e.anim.update(dt, sp);
     // flash + bars
     if (e.flash > 0) { e.flash -= dt; e.mats.forEach(m => m.emissive && m.emissive.setHex(e.flash > 0 ? 0xff4020 : e.baseEm)); }
