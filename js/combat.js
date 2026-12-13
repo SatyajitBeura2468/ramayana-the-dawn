@@ -11,7 +11,7 @@ export const ASTRAS = [
   { key: 'brahma', name: 'Brahma', cost: 70, col: 0xffd24a, dmg: 180, rad: 11 }
 ];
 const G = 9;
-const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Vector3(), _r = new THREE.Vector3(), _c = new THREE.Color();
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Vector3(), _r = new THREE.Vector3(), _c = new THREE.Color(), _n0 = new THREE.Vector3(), _n1 = new THREE.Vector3();
 
 function softTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -98,7 +98,7 @@ export class Combat {
 
   spawn(type, pos, mods) {
     const e = createEnemy(type, mods);
-    e.group.position.set(pos.x, 0, pos.z);
+    e.group.position.set(pos.x, this.world.groundY(pos.x, pos.z), pos.z);   // Phase 3.6a: spawn on the rolling terrain
     this.scene.add(e.group, e.barBack, e.barFront);
     this.enemies.push(e);
     return e;
@@ -136,7 +136,7 @@ export class Combat {
       }
       if (this.lock) { t.copy(this.lock.group.position); t.y += this.lock.h * 0.6; }
     }
-    if (t.y < 0.2) t.y = 0.2;
+    const tg = this.world.groundY(t.x, t.z) + 0.2; if (t.y < tg) t.y = tg;
     return t;
   }
   launchVel(o, t, speed) {
@@ -220,7 +220,8 @@ export class Combat {
     if (!wet) {
       if (this.decals.length > 24) { const d = this.decals.shift(); this.scene.remove(d.mesh); }
       const dm = new THREE.Mesh(new THREE.CircleGeometry(a.rad * 0.5, 20), new THREE.MeshBasicMaterial({ map: this.scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-      dm.rotation.x = -Math.PI / 2; dm.position.set(pos.x, 0.05, pos.z); this.scene.add(dm); this.decals.push({ mesh: dm, t: 12 });
+      const dgy = this.world.groundY(pos.x, pos.z); dm.position.set(pos.x, dgy + 0.07, pos.z);   // Phase 3.6a: scorch decal lies on the slope
+      dm.quaternion.setFromUnitVectors(_n0.set(0, 0, 1), this.world.normalAt(pos.x, pos.z, _n1)); this.scene.add(dm); this.decals.push({ mesh: dm, t: 12 });
     }
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -257,7 +258,7 @@ export class Combat {
         if (rg.position.distanceTo(s.pos) < 3.2 && p.hp < p.maxHp) {
           const h = Math.min(14 * dt, s.pool, p.maxHp - p.hp); p.hp += h; s.pool -= h;
           if (s.pool <= 0) { s.pool = 0; s.cd = 25; }
-          if (this.healTick <= 0) { _v.set(rg.position.x, 0.6, rg.position.z); this.parts.burst(_v, 0x66ff99, 6, 2, 0.8, 2); this.audio.heal(); this.healTick = 0.3; }
+          if (this.healTick <= 0) { _v.set(rg.position.x, rg.position.y + 0.6, rg.position.z); this.parts.burst(_v, 0x66ff99, 6, 2, 0.8, 2); this.audio.heal(); this.healTick = 0.3; }
         }
       }
     }
@@ -286,7 +287,8 @@ export class Combat {
     const g = e.group, pl = this.rama.group.position;
     if (e.dead) {
       e.deathT += dt; g.rotation.x = Math.min(Math.PI / 2, e.deathT * 3);
-      g.position.y = e.deathT > 1 ? -(e.deathT - 1) * 0.8 : 0; e.anim.update(0, 0); return;
+      const dgy = this.world.groundY(g.position.x, g.position.z);
+      g.position.y = dgy + (e.deathT > 1 ? -(e.deathT - 1) * 0.8 : 0); e.anim.update(0, 0); return;
     }
     const s = e.status;
     if (s.burn > 0) { s.burn -= dt; this.dot(e, 8 * dt); }
@@ -312,6 +314,7 @@ export class Combat {
       if (d2 < m * m && d2 > 1e-4) { const d = Math.sqrt(d2), k = (m - d) * 0.5 / d; g.position.x += ox * k; g.position.z += oz * k; }
     }
     this.world.resolve(g.position, e.r);
+    g.position.y = this.world.groundY(g.position.x, g.position.z);   // Phase 3.6a: asuras follow the hills
     if (s.stun > 0 || sp < 0.2) e.anim.play('idle', 0.2, 1); else e.anim.play(sp > 5 ? 'run' : 'walk', 0.2, Math.max(0.6, sp / 4));
     e.anim.update(dt, sp);
     // flash + bars
@@ -358,7 +361,7 @@ export class Combat {
     }
     for (const o of this.world.obstacles) {
       const dx = p.x - o.x, dz = p.z - o.z;
-      if (dx * dx + dz * dz < o.r * o.r && p.y < 9) { if (q.idx) this.explode(p, q.idx); else this.parts.burst(p, 0xffe9a0, 6, 3, 0.3, -6); return true; }
+      if (dx * dx + dz * dz < o.r * o.r && p.y < this.world.groundY(o.x, o.z) + 9) { if (q.idx) this.explode(p, q.idx); else this.parts.burst(p, 0xffe9a0, 6, 3, 0.3, -6); return true; }
     }
     // arrow / Astra entering a pond or the Thunder Falls pool: splash + ripples
     const wb = this.world.inWater ? this.world.inWater(p.x, p.z) : null;
@@ -366,7 +369,8 @@ export class Combat {
       if (q.idx) { p.y = wb.y + 0.05; this.explode(p, q.idx); } else this.world.splash(p.x, p.z, 0.9);
       return true;
     }
-    if (p.y <= 0.05) { if (q.idx) this.explode(p, q.idx); else this.parts.burst(p, 0x8a6a3a, 5, 2, 0.3, -6); return true; }
+    const agy = this.world.groundY(p.x, p.z);   // arrows strike the real terrain surface
+    if (p.y <= agy + 0.05) { p.y = Math.max(p.y, agy + 0.05); if (q.idx) this.explode(p, q.idx); else this.parts.burst(p, 0x8a6a3a, 5, 2, 0.3, -6); return true; }
     return false;
   }
 
@@ -384,7 +388,7 @@ export class Combat {
       }
     }
     if (p.y < 0.3 && this.world.inWater && this.world.splash(p.x, p.z, 0.8)) return true;   // bolt hits water
-    return p.y < 0 || Math.hypot(p.x, p.z) > this.world.half + 30;
+    return p.y < this.world.groundY(p.x, p.z) || Math.hypot(p.x, p.z) > this.world.half + 30;
   }
 
   updateAim() {
