@@ -468,8 +468,9 @@ export function createWildlife(scene, world) {
     const key = i % 2 ? 'parrot' : 'stork', it = modelItem(key, SIZE[key]); if (!it) continue;
     scene.add(it.obj); birds.push({ it, cx: cs[i][0], cz: cs[i][1], r: 14 + (i % 5) * 7 + i, h: 12 + (i % 4) * 4 + i * 0.8, sp: (0.14 + (i % 4) * 0.04) * (i % 2 ? 1 : -1), ang: i * 1.3 });
   }
-  // ---- 5 Flamingos (explicit scale 0.015): 2 wading + 1 gliding at the Lotus Pond, 2 gliding at the Thunder Falls pool ----
-  [['wade', 106, -16, 9.5, 0.45, 0.04], ['wade', 106, -16, 7.5, 0.4, -0.05], ['glide', 106, -16, 19, 5.5, 0.22], ['glide', -12, -232, 15, 6, 0.2], ['glide', -12, -232, 22, 8.5, -0.17]].forEach((f, i) => {
+  // ---- 5 Flamingos (explicit scale 0.015). Flamingo.glb only has a wing-flap clip, so ALL of them glide in flight:
+  //      3 low over the Lotus Pond (h 3.2 / 4.2 / 5.5) + 2 at the Thunder Falls pool ----
+  [['glide', 106, -16, 12, 3.2, 0.24], ['glide', 106, -16, 16, 4.2, -0.2], ['glide', 106, -16, 19, 5.5, 0.22], ['glide', -12, -232, 15, 6, 0.2], ['glide', -12, -232, 22, 8.5, -0.17]].forEach((f, i) => {
     const it = modelItem('flamingo', SIZE.flamingo) || procBird(0xff8fa8); scene.add(it.obj);
     flam.push({ it, mode: f[0], cx: f[1], cz: f[2], r: f[3], h: f[4], sp: f[5], ang: i * 1.9 });
   });
