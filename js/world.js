@@ -80,6 +80,10 @@ export function buildWorld(scene) {
   const V = (x, z) => new THREE.Vector3(x, 0, z);
   W.zones = { ashram: V(...ZONES.ashram), glade: V(...ZONES.glade), banyan: V(...ZONES.banyan), falls: V(...ZONES.falls) };
   W.zoneAt = p => { let best = 'forest', bd = 45; for (const k in W.zones) { const d = Math.hypot(p.x - W.zones[k].x, p.z - W.zones[k].z); if (d < bd) { bd = d; best = k; } } return best; };
+  // Dry stone causeway over the Thunder Falls pool (deck: centre x = -10, 6.2 wide, z from -251 to -197, top surface at y = 0.3).
+  // water.js uses onBridge to keep the bridge dry (no splashes); main.js uses groundY so Rama walks on top of the stone.
+  W.onBridge = (x, z) => Math.abs(x + 10) < 3.2 && z > -251 && z < -197;
+  W.groundY = (x, z) => (W.onBridge(x, z) ? 0.3 : 0);
   scene.fog = new THREE.FogExp2(0xffc98a, 0.006);
   const glow = A.glow;
 
@@ -152,11 +156,17 @@ export function buildWorld(scene) {
   const [gx, gz] = ZONES.glade;
   const pad = M({ color: 0x2f8a3a, roughness: 0.8, side: THREE.DoubleSide }), padG = new THREE.CircleGeometry(0.8, 10).rotateX(-Math.PI / 2);
   const petal = M({ color: 0xff7aa8, emissive: 0x802040, roughness: 0.6 }), petG = new THREE.ConeGeometry(0.28, 0.55, 6);
+  const lotus = [];   // 22 pads + blossoms, bobbed in W.anim so the pond's wave swells never clip over them
   for (let i = 0; i < 22; i++) {
     const a = rng() * 6.28, r = Math.sqrt(rng()) * 11, x = gx - 4 + Math.cos(a) * r, z = gz + 4 + Math.sin(a) * r;
-    const p = new THREE.Mesh(padG, pad); p.position.set(x, 0.23, z); p.scale.setScalar(0.8 + rng() * 0.9); scene.add(p); W.flowerSpots.push([x, z]);
-    if (i % 3 === 0) { const f = new THREE.Mesh(petG, petal); f.position.set(x, 0.5, z); scene.add(f); }
+    const p = new THREE.Mesh(padG, pad); p.position.set(x, 0.25, z); p.scale.setScalar(0.8 + rng() * 0.9); scene.add(p); W.flowerSpots.push([x, z]);
+    let f = null;
+    if (i % 3 === 0) { f = new THREE.Mesh(petG, petal); f.position.set(x, 0.52, z); scene.add(f); }
+    lotus.push({ p, f, x });
   }
+  W.anim.push((dt, t) => {
+    for (const l of lotus) { const y = 0.25 + Math.sin(l.x * 0.8 + t * 1.3) * 0.025; l.p.position.y = y; if (l.f) l.f.position.y = y + 0.27; }
+  });
   const sand = pbr('sandstone', 2, 2, { color: 0xd8c098 });
   for (let i = 0; i < 10; i++) {
     if (i === 3) continue;
