@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { A, TEX_DEFS, MODEL_DEFS, cloneModel } from './assets.js';
 import { merge, paint } from './gfx.js';
+import { getBones, attachToBone } from './rig.js';   // Phase 3.6b: real skeleton bones
+import { RamaRig, AsuraRig } from './poses.js';       // Phase 3.6b: procedural bone-layer animation
 
 // Phase 3 assets (flags are read when main.js calls loadAssets, after all modules evaluate)
 ['leather', 'slate', 'volcanic', 'lava', 'metalR'].forEach(k => { TEX_DEFS[k].core = 1; });
@@ -111,42 +113,70 @@ function makeBow() {
   const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.6, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -0.6, 0)]);
   bow.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xf0e0c0 })));
   bow.userData.setDraw = d => { const p = geo.attributes.position; p.setZ(1, -d * 0.4); p.needsUpdate = true; };
+  bow.userData.setString = (x, y, z) => { const p = geo.attributes.position; p.setXYZ(1, x, y, z); p.needsUpdate = true; };   // Phase 3.6b: string follows the right hand
   return bow;
 }
 
-// ---------- RAMA ----------
+// ---------- RAMA (Phase 3.6b: every piece of gear is parented to a real skeleton bone) ----------
 export function createRama() {
   const root = new THREE.Group(), m = cloneModel('xbot');
-  let model, anim; const skin = 0x4f6f9f;
+  let model, anim; const skin = 0x6e86b0;
   if (m) {
     model = m.obj;
-    model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; const mat = o.material.clone(); mat.color.setHex(skin); mat.roughness = 0.5; mat.metalness = 0.05; mat.emissive && mat.emissive.setHex(0x0a1a30); o.material = mat; } });
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.frustumCulled = false; const mat = o.material.clone();
+      if (/joint/i.test(o.name)) { mat.color.setHex(0xd09a3c); mat.roughness = 0.75; mat.metalness = 0.12; mat.emissive && mat.emissive.setHex(0x1c0e00); }       // matte saffron-gold joints
+      else { mat.color.setHex(skin); mat.roughness = 0.55; mat.metalness = 0.04; if (mat.emissive) { mat.emissive.setHex(0x1a1228); mat.emissiveIntensity = 0.55; } }   // warm royal neel-megha body
+      o.material = mat;
+    });
     anim = new Anim(model, m.anims, null);
   } else { model = primitive(skin); anim = new Anim(model, null, model); }
-  root.add(model);
+  root.add(model); root.updateMatrixWorld(true);
+  let bones = m ? getBones(model, 'Rama / Xbot') : null; if (bones && !bones.ok) bones = null;
+  // put(boneKey, object, [x,y,z] metres in bind-pose character space, rotation): bone-parented with world scale compensation, or on root as a static fallback
+  const put = (k, obj, pos, rot) => { if (bones) return attachToBone(bones[k], obj, root, pos, rot); obj.position.set(pos[0], pos[1], pos[2]); if (rot) obj.rotation.set(rot[0], rot[1], rot[2]); root.add(obj); return obj; };
   const saff = M({ color: 0xff9a2e, map: rp('linen', 3, 3), normalMap: rp('linenN', 3, 3), roughness: 0.9, side: THREE.DoubleSide });
   const gold = M({ color: 0xffd24a, map: A.tex.metal || null, roughnessMap: A.tex.metalR || null, metalness: 0.85, roughness: 0.35 });
-  const add = (geo, mat, x, y, z, rx = 0, rz = 0) => { const o = mesh(geo, mat, x, y, z); o.rotation.x = rx; o.rotation.z = rz; root.add(o); return o; };
-  add(new THREE.CylinderGeometry(0.34, 0.44, 0.6, 16, 1, true), saff, 0, 0.84, 0);                // dhoti
-  add(new THREE.TorusGeometry(0.3, 0.06, 6, 16), saff, 0, 1.06, 0, Math.PI / 2);                    // waistcloth
-  add(new THREE.TorusGeometry(0.28, 0.035, 6, 16), saff, 0, 1.45, 0, 1.2, 0.5);                      // uttariya sash
-  add(new THREE.CylinderGeometry(0.27, 0.23, 0.42, 14), gold, 0, 1.38, 0);                          // kavacha
-  add(new THREE.TorusGeometry(0.09, 0.03, 6, 12), gold, -0.3, 1.4, 0, Math.PI / 2);                  // armbands
-  add(new THREE.TorusGeometry(0.09, 0.03, 6, 12), gold, 0.3, 1.4, 0, Math.PI / 2);
-  add(new THREE.TorusGeometry(0.13, 0.025, 6, 16), gold, 0, 1.78, 0, Math.PI / 2);                   // crown-band
-  [-1, 1].forEach(s => add(new THREE.SphereGeometry(0.03, 6, 6), gold, s * 0.14, 1.68, 0));          // kundala
-  add(new THREE.SphereGeometry(0.12, 10, 8), M({ color: 0x15100c, roughness: 0.9 }), 0, 1.95, -0.02);  // jata
-  add(new THREE.SphereGeometry(0.018, 6, 6), new THREE.MeshBasicMaterial({ color: 0xd01818 }), 0, 1.74, 0.115); // tilak
-  add(new THREE.CylinderGeometry(0.09, 0.08, 0.6, 8), M({ map: A.tex.oak || null, roughness: 1 }), 0.1, 1.3, -0.26, 0, 0.25);
+  const HP = Math.PI / 2;
+  // HEAD bone: crown-band, kundala earrings, jata topknot, red tilak
+  put('head', mesh(new THREE.TorusGeometry(0.105, 0.022, 6, 16), gold), [0, 1.775, 0], [HP, 0, 0]);
+  [-1, 1].forEach(s => put('head', mesh(new THREE.SphereGeometry(0.03, 6, 6), gold), [s * 0.1, 1.68, 0]));
+  put('head', mesh(new THREE.SphereGeometry(0.11, 10, 8), M({ color: 0x15100c, roughness: 0.9 })), [0, 1.9, -0.02]);
+  put('head', new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), new THREE.MeshBasicMaterial({ color: 0xd01818 })), [0, 1.74, 0.1]);
+  // SPINE2 (upper torso): golden kavacha chestplate + uttariya sash, and the quiver with arrows
+  const chestG = new THREE.Group();
+  const kav = mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.42, 14), gold); kav.scale.set(0.85, 1, 0.7); chestG.add(kav);
+  const sashRing = mesh(new THREE.TorusGeometry(0.22, 0.032, 6, 18), saff); sashRing.rotation.x = HP; sashRing.scale.set(0.9, 0.62, 1);   // ellipse hugging the torso (about +-0.2 m wide, +-0.14 m deep)
+  const sash = new THREE.Group(); sash.add(sashRing); sash.rotation.z = 0.5; sash.position.y = 0.04; chestG.add(sash);                   // rolled about z: diagonal shoulder-to-hip band
+  put('chest', chestG, [0, 1.38, 0]);
+  const quiv = new THREE.Group(); quiv.add(mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.6, 8), M({ map: A.tex.oak || null, roughness: 1 })));
   const fl = M({ color: 0xffd24a, metalness: 0.7, roughness: 0.4 });
-  for (let i = 0; i < 4; i++) { add(new THREE.ConeGeometry(0.025, 0.12, 5), fl, 0.1 + 0.07 * Math.sin(0.25) + (i - 1.5) * 0.03, 1.66, -0.26); }
-  const bow = makeBow(); bow.position.set(-0.35, 1.25, 0.4); root.add(bow);
-  return {
-    group: root, model, anim, bow,
-    setMotion(speed, dir = 1) { const run = speed > 7.5; if (speed > 0.3) anim.play(run ? 'run' : 'walk', 0.2, dir * Math.max(0.6, speed / (run ? 9 : 5))); else anim.play('idle', 0.25, 1); },
-    setDraw(d) { bow.userData.setDraw(d); bow.position.y = 1.25 + d * 0.1; },
-    update(dt, speed) { anim.update(dt, speed); }
+  for (let i = 0; i < 4; i++) quiv.add(mesh(new THREE.ConeGeometry(0.025, 0.12, 5), fl, 0.07 * Math.sin(0.25) + (i - 1.5) * 0.03, 0.36, 0));
+  quiv.rotation.z = 0.25; put('chest', quiv, [0.1, 1.3, -0.22], [0, 0, 0.25]);
+  // HIPS: saffron waistcloth + a short dhoti wrap, with front and back cloth panels that swing with the thighs (RamaRig) so legs never clip a rigid cylinder
+  const wrap = mesh(new THREE.CylinderGeometry(0.235, 0.26, 0.3, 16, 1, true), saff); wrap.scale.z = 0.78; put('hips', wrap, [0, 0.93, 0]);
+  const belt = mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 16), saff); belt.scale.z = 0.8; put('hips', belt, [0, 1.06, 0], [HP, 0, 0]);
+  const panel = (z) => { const pv = new THREE.Group(), pm = mesh(new THREE.PlaneGeometry(0.34, 0.46, 1, 3), saff, 0, -0.23, 0); pv.add(pm); put('hips', pv, [0, 1.0, z]); return pv; };
+  const cloth = bones ? { front: panel(0.17), back: panel(-0.17) } : null; if (cloth) { cloth.q0f = cloth.front.quaternion.clone(); cloth.q0b = cloth.back.quaternion.clone(); }
+  if (!bones) { const o = mesh(new THREE.CylinderGeometry(0.34, 0.44, 0.6, 16, 1, true), saff, 0, 0.84, 0); root.add(o); }
+  // golden armbands on the upper arms (the left side of Xbot is +x)
+  put('lArm', mesh(new THREE.TorusGeometry(0.075, 0.025, 6, 12), gold), [0.25, 1.325, 0], [0, HP, 0]);
+  put('rArm', mesh(new THREE.TorusGeometry(0.075, 0.025, 6, 12), gold), [-0.25, 1.325, 0], [0, HP, 0]);
+  // Kodanda bow rides the LEFT HAND. In bind (T) pose the bow's +z (belly) points along the arm (+x) and its grip sits at the wrist.
+  const bow = makeBow();
+  if (bones) { const hp = bones.lHand.getWorldPosition(new THREE.Vector3()); put('lHand', bow, [hp.x + 0.03 - 0.6, hp.y, hp.z], [0, HP, 0]); }
+  else { bow.position.set(-0.35, 1.25, 0.4); root.add(bow); }
+  const rig = bones ? new RamaRig(root, bones, bow, cloth) : null;
+  const R = {
+    group: root, model, anim, bow, bones, rig,
+    pose: { grounded: true, vy: 0, aim: false, draw: 0, rapid: false, sprint: false, pitch: 0 },   // main.js / combat.js feed this every frame
+    setMotion(speed, dir = 1, sprint = false) { const run = sprint || speed > 7.5; R.pose.sprint = sprint; if (speed > 0.3) anim.play(run ? 'run' : 'walk', 0.2, dir * Math.max(0.6, speed / (run ? 9 : 5))); else anim.play('idle', 0.25, 1); },
+    setDraw(d) { R.pose.draw = d; if (!rig) { bow.userData.setDraw(d); bow.position.y = 1.25 + d * 0.1; } },
+    onFire() { if (rig) rig.onFire(); }, onHit() { if (rig) rig.onHit(); }, onShield() { if (rig) rig.onShield(); },
+    update(dt, speed) { if (rig) { rig.begin(); anim.update(dt, speed); rig.apply(dt, R.pose); } else anim.update(dt, speed); }
   };
+  return R;
 }
 
 // ---------- SAGES (Phase 3.5: arm-offering ritual sway via setOffer(0..1); optionally seated by the caller lowering group.y) ----------
@@ -203,32 +233,49 @@ export function createEnemy(type, mods = {}) {
   };
   if (m) { model = m.obj; model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; o.material = prep(o.material); } }); anim = new Anim(model, m.anims, null); }
   else { model = primitive(def.tint); model.traverse(o => { if (o.isMesh) o.material = prep(o.material); }); anim = new Anim(model, null, model); }
-  g.add(model);
+  g.add(model); g.rotation.order = 'YXZ'; g.updateMatrixWorld(true);   // YXZ: death tilt is about the asura's OWN x axis (falls backward relative to where it faces)
+  // Phase 3.6b: horns, eyes, crown, armour and weapons are parented to real skeleton bones (placed in bind-pose metres, world-scale compensated by attachToBone)
+  let bones = m ? getBones(model, 'Asura ' + type) : null; if (bones && !bones.ok) bones = null;
+  const put = (k, obj, pos, rot) => { if (bones) return attachToBone(bones[k], obj, g, pos, rot); obj.position.set(pos[0], pos[1], pos[2]); if (rot && !rot.isQuaternion) obj.rotation.set(rot[0], rot[1], rot[2]); g.add(obj); return obj; };
+  const wpos = k => bones ? bones[k].getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 1.3, 0);
+  let weapon = null;
 
   const slate = M({ map: rp('slate', 2, 2), color: type === 'subahu' ? 0x2a2a34 : 0x6a6a76, roughness: 0.4, metalness: 0.5 });
   const ironMat = M({ color: 0x3a3a40, roughness: 0.4, metalness: 0.7 }), wood = M({ map: A.tex.oak || null, color: 0x6a4a2a, roughness: 1 });
   const add = o => { o.castShadow = true; g.add(o); return o; };
 
   if (def.armor) {                     // castle_wall_slates armor
-    [-1, 1].forEach(s => { const p = mesh(new THREE.SphereGeometry(0.24, 10, 8), slate, s * 0.38, 1.55, 0); p.scale.y = 0.7; add(p); });
-    add(mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.45, 10), slate, 0, 1.36, 0)); add(mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 14), slate, 0, 1.08, 0)).rotation.x = Math.PI / 2;
+    if (bones) {                       // shoulder plates on the arm bones, chest plate on Spine2, belt on the Hips
+      [['lArm', 1], ['rArm', -1]].forEach(([k, sd]) => { const q = wpos(k), o = mesh(new THREE.SphereGeometry(0.24, 10, 8), slate); o.scale.y = 0.7; put(k, o, [q.x + sd * 0.05, q.y + 0.06, q.z]); });
+      const c = wpos('chest'), h = wpos('hips');
+      put('chest', mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.45, 10), slate), [0, c.y, c.z]);
+      put('hips', mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 14), slate), [0, h.y + 0.02, h.z], [Math.PI / 2, 0, 0]);
+    } else {
+      [-1, 1].forEach(s => { const p = mesh(new THREE.SphereGeometry(0.24, 10, 8), slate, s * 0.38, 1.55, 0); p.scale.y = 0.7; add(p); });
+      add(mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.45, 10), slate, 0, 1.36, 0)); add(mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 14), slate, 0, 1.08, 0)).rotation.x = Math.PI / 2;
+    }
   }
   if (def.horn) {                      // curved horns
     const hc = { ivory: 0xf0e6c8, gold: 0xffb030, ember: 0xff6a20 }[def.horn], em = def.horn === 'ivory' ? 0 : hc;
     const hm = M({ color: hc, emissive: em, emissiveIntensity: 0.7, roughness: 0.5 });
-    [-1, 1].forEach(s => { const h = mesh(new THREE.TorusGeometry(0.17, 0.035, 6, 10, Math.PI * 0.8), hm, s * 0.1, 1.86, 0); h.scale.x = s; h.rotation.z = -0.3; add(h); });
+    [-1, 1].forEach(s => { const h = mesh(new THREE.TorusGeometry(0.17, 0.035, 6, 10, Math.PI * 0.8), hm); h.scale.x = s; put('head', h, [s * 0.1, 1.86, 0], [0, 0, -0.3]); });
   }
   const eyeM = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-  [-1, 1].forEach(s => { add(mesh(new THREE.SphereGeometry(0.024, 6, 6), eyeM, s * 0.06, 1.72, 0.12)); });
-  const eg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff2010, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.5, map: A.glow || null })); eg.scale.setScalar(0.25); eg.position.set(0, 1.72, 0.14); g.add(eg);
+  [-1, 1].forEach(s => { put('head', mesh(new THREE.SphereGeometry(0.024, 6, 6), eyeM), [s * 0.06, 1.72, 0.12]); });
+  const eg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff2010, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.5, map: A.glow || null })); eg.scale.setScalar(0.25); put('head', eg, [0, 1.72, 0.14]);
 
   const addMace = (len, hr, flame) => {
-    const w = new THREE.Group();
-    w.add(mesh(new THREE.CylinderGeometry(0.04 * len, 0.05 * len, len, 6), wood, 0, len / 2, 0));
-    w.add(mesh(new THREE.SphereGeometry(hr, 10, 8), ironMat, 0, len, 0));
-    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, sp = mesh(new THREE.ConeGeometry(hr * 0.2, hr * 0.6, 5), ironMat, Math.cos(a) * hr, len, Math.sin(a) * hr); sp.rotation.z = -Math.cos(a) * 1.4; sp.rotation.x = Math.sin(a) * 1.4; w.add(sp); }
-    if (flame) for (let i = 0; i < 3; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(hr * (1 - i * 0.25), hr * 2.2, 8), new THREE.MeshBasicMaterial({ color: [0xff3a10, 0xff8a20, 0xffe060][i], transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })); f.position.y = len + hr * 1.3; w.add(f); fx.push((dt, t) => { f.scale.set(1 + Math.sin(t * 11 + i) * 0.1, 1 + Math.sin(t * 15 + i * 2) * 0.2, 1); }); }
-    w.position.set(0.55, 0.95, 0.4); w.rotation.x = 1.1; g.add(w);
+    const w = new THREE.Group(), inner = new THREE.Group(), headMat = ironMat.clone(); inner.position.y = -0.25; w.add(inner);   // origin of w = the grip point
+    inner.add(mesh(new THREE.CylinderGeometry(0.04 * len, 0.05 * len, len, 6), wood, 0, len / 2, 0));
+    inner.add(mesh(new THREE.SphereGeometry(hr, 10, 8), headMat, 0, len, 0));
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, sp = mesh(new THREE.ConeGeometry(hr * 0.2, hr * 0.6, 5), headMat, Math.cos(a) * hr, len, Math.sin(a) * hr); sp.rotation.z = -Math.cos(a) * 1.4; sp.rotation.x = Math.sin(a) * 1.4; inner.add(sp); }
+    if (flame) for (let i = 0; i < 3; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(hr * (1 - i * 0.25), hr * 2.2, 8), new THREE.MeshBasicMaterial({ color: [0xff3a10, 0xff8a20, 0xffe060][i], transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })); f.position.y = len + hr * 1.3; inner.add(f); fx.push((dt, t) => { f.scale.set(1 + Math.sin(t * 11 + i) * 0.1, 1 + Math.sin(t * 15 + i * 2) * 0.2, 1); }); }
+    w.userData.heat = k => { headMat.emissive.setHex(0xff3010); headMat.emissiveIntensity = k * 0.9; };   // weapon glows during the wind-up
+    if (bones) {                       // gripped in the RIGHT HAND so it swings WITH the arm; bind-pose handle points inward/forward (becomes up/forward in the relaxed pose)
+      const hp = wpos('rHand'), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.7, 0, 0.7).normalize());
+      put('rHand', w, [hp.x, hp.y, hp.z], q);
+    } else { w.position.set(0.55, 0.95, 0.4); w.rotation.x = 1.1; g.add(w); }
+    weapon = w;
   };
   if (def.mace) addMace(def.mace, 0.16 * def.mace);
   if (def.club) addMace(1.5, 0.3, true);
@@ -245,8 +292,8 @@ export function createEnemy(type, mods = {}) {
   if (def.aura) { const au = new THREE.Sprite(new THREE.SpriteMaterial({ color: def.aura, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, map: A.glow || null })); au.scale.set(3, 3.4, 1); au.position.y = 1; g.add(au); fx.push((dt, t) => { au.material.opacity = 0.28 + Math.sin(t * 4) * 0.1; }); }
   if (def.crown) {                     // Subahu: golden-crimson crown
     const cr = M({ color: 0xffb030, emissive: 0xff3a10, emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.3 });
-    add(mesh(new THREE.TorusGeometry(0.14, 0.03, 6, 16), cr, 0, 1.96, 0)).rotation.x = Math.PI / 2;
-    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; add(mesh(new THREE.ConeGeometry(0.03, 0.2 + (i % 2) * 0.1, 5), cr, Math.cos(a) * 0.14, 2.06, Math.sin(a) * 0.14)); }
+    put('head', mesh(new THREE.TorusGeometry(0.14, 0.03, 6, 16), cr), [0, 1.96, 0], [Math.PI / 2, 0, 0]);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; put('head', mesh(new THREE.ConeGeometry(0.03, 0.2 + (i % 2) * 0.1, 5), cr), [Math.cos(a) * 0.14, 2.06, Math.sin(a) * 0.14]); }
   }
   if (def.rings) {                     // floating dark-energy rings
     [[1.0, 0.5, 0x4a0a3a], [1.3, 1.0, 0xb01830], [1.6, 1.5, 0x2a0a5a]].forEach(([r, y, c], i) => {
@@ -256,8 +303,9 @@ export function createEnemy(type, mods = {}) {
   }
   g.scale.setScalar(def.scale);
 
+  const rig = bones ? new AsuraRig(g, bones, weapon) : null, pose = { atkT: -1, castT: -1, stag: 0, stagAmp: 1, stun: false, dead: false, deathT: 0 };
   const base = anim.update.bind(anim); let tt = 0;
-  anim.update = (dt, s) => { base(dt, s); tt += dt; for (let i = 0; i < fx.length; i++) fx[i](dt, tt); };
+  anim.update = (dt, s) => { if (rig) rig.begin(); base(dt, s); tt += dt; for (let i = 0; i < fx.length; i++) fx[i](dt, tt); if (rig) rig.apply(dt, pose, def.scale); };   // layer procedural bones AFTER the mixer
 
   const bm = c => new THREE.SpriteMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.85 });
   const barBack = new THREE.Sprite(bm(0x220806)), barFront = new THREE.Sprite(bm(def.boss ? 0xffc030 : 0xe03020));
@@ -267,12 +315,13 @@ export function createEnemy(type, mods = {}) {
     type, def, group: g, anim, mats, baseEm: def.emis || 0, hp, maxHp: hp, shield: def.shield, r: def.r * Math.max(1, def.scale * 0.8),
     h: 1.9 * def.scale, speed: def.spd * (mods.spd || 1), dmg: def.dmg * (mods.dmg || 1),
     status: { burn: 0, slow: 0, poison: 0, stun: 0 }, atk: 0.5, cd: 1 + Math.random() * 2, kb: { x: 0, z: 0 },
-    dead: false, deathT: 0, flash: 0, barBack, barFront
+    dead: false, deathT: 0, flash: 0, barBack, barFront,
+    rig, pose, weapon, bones, atkT: -1, castT: -1, stag: 0, hitDone: false   // Phase 3.6b telegraph state (driven from combat.js)
   };
 }
 
 // ---------- GOLDEN ILLUSION BEAST (Fox.glb, explicit scale 0.0155 => 2.4 long x 1.2 tall) ----------
-export function createGoldenBeast(scene) {
+export function createGoldenBeast(scene, world) {   // world (optional, Phase 3.6a): keeps the beast, trail and golden hoofprints on the terrain
   const g = new THREE.Group(), m = cloneModel('fox'); let anim = null, model;
   const gold = [];
   if (m) {
@@ -299,10 +348,10 @@ export function createGoldenBeast(scene) {
     setCrimson() { crimson = true; gold.forEach(x => { x.color.setHex(0x801010); x.emissive.setHex(0xff1010); x.emissiveIntensity = 1.2; }); glow.material.color.setHex(0xff2010); ptl.color.setHex(0xff2010); },
     update(dt) {
       if (anim) anim.update(dt, run ? 8 : 0);
-      const p = g.position;
-      if (run && Math.hypot(p.x - last.x, p.z - last.z) > 1.8) { last.copy(p); const f = prints[pi++ % prints.length]; f.position.set(p.x + side * 0.4, 0.08, p.z); side = -side; f.userData.life = 8; }
+      const p = g.position, gyb = world ? world.groundY(p.x, p.z) : 0; if (world) p.y = gyb;
+      if (run && Math.hypot(p.x - last.x, p.z - last.z) > 1.8) { last.copy(p); const f = prints[pi++ % prints.length]; f.position.set(p.x + side * 0.4, gyb + 0.08, p.z); side = -side; f.userData.life = 8; }
       prints.forEach(f => { if (f.userData.life > 0) { f.userData.life -= dt; f.material.opacity = Math.min(0.7, f.userData.life / 3); if (crimson) f.material.color.setHex(0xff3020); } else f.material.opacity = 0; });
-      if (run) for (let k = 0; k < 2; k++) { const i = cur++ % N; pa[i * 3] = p.x + (Math.random() - 0.5) * 0.6; pa[i * 3 + 1] = 0.4 + Math.random() * 1.2; pa[i * 3 + 2] = p.z + (Math.random() - 0.5) * 0.6; pv[i * 3 + 1] = 0.5 + Math.random(); pl[i] = 1; }
+      if (run) for (let k = 0; k < 2; k++) { const i = cur++ % N; pa[i * 3] = p.x + (Math.random() - 0.5) * 0.6; pa[i * 3 + 1] = gyb + 0.4 + Math.random() * 1.2; pa[i * 3 + 2] = p.z + (Math.random() - 0.5) * 0.6; pv[i * 3 + 1] = 0.5 + Math.random(); pl[i] = 1; }
       for (let i = 0; i < N; i++) { if (pl[i] > 0) { pl[i] -= dt * 1.4; pa[i * 3 + 1] += pv[i * 3 + 1] * dt; } else pa[i * 3 + 1] = -50; }
       geo.attributes.position.needsUpdate = true;
     },
@@ -363,7 +412,7 @@ function makeDeer(G, mats, home, stag) {
     const hip = new THREE.Group(); hip.position.set(p[0], p[1], p[2]); bob.add(hip); mk(G.upper, mats.leg, hip);
     const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee); mk(G.lower, mats.leg, knee); hips.push(hip); knees.push(knee);
   }
-  g.position.set(home.x + rr(-3, 3), 0, home.z + rr(-3, 3));
+  g.position.set(home.x + rr(-3, 3), 0, home.z + rr(-3, 3));   // y is set from world.groundY every update (Phase 3.6a)
   const d = { group: g, home, st: 'graze', timer: rr(2, 8), tx: home.x, tz: home.z, yaw: rr(0, 6.28), tyaw: 0, phase: Math.random() * 6, fled: false, fx: 0, fz: 0 };
   d.tyaw = d.yaw;
   d.scare = (ax, az) => { d.st = 'flee'; d.timer = rr(3.5, 5); d.tyaw = Math.atan2(ax, az) + rr(-0.5, 0.5); d.fx = ax; d.fz = az; };
@@ -379,7 +428,7 @@ function makeDeer(G, mats, home, stag) {
     else if (d.st === 'graze') { tp = 1.25 + 0.12 * Math.sin(t * 1.6 + d.phase); if (d.timer <= 0) { const a = rr(0, 6.28), r = rr(2, 9); d.tx = d.home.x + Math.cos(a) * r; d.tz = d.home.z + Math.sin(a) * r; d.st = 'wander'; d.timer = 14; } }
     else { sp = 1.1; tp = 0.15; d.tyaw = Math.atan2(d.tx - p.x, d.tz - p.z); if (Math.hypot(d.tx - p.x, d.tz - p.z) < 0.8 || d.timer <= 0) { d.st = 'graze'; d.timer = rr(5, 12); } }
     d.yaw += angD(d.tyaw, d.yaw) * Math.min(1, dt * (d.st === 'flee' ? 8 : 3));
-    p.x += Math.sin(d.yaw) * sp * dt; p.z += Math.cos(d.yaw) * sp * dt; world.resolve(p, 0.45);
+    p.x += Math.sin(d.yaw) * sp * dt; p.z += Math.cos(d.yaw) * sp * dt; world.resolve(p, 0.45); p.y = world.groundY(p.x, p.z);
     d.phase += dt * sp * 2.4;
     const fl = d.st === 'flee', amp = Math.min(0.95, sp * 0.1 + (fl ? 0.25 : 0));
     hips.forEach((h, i) => { const ph = fl ? d.phase * 0.9 + (i > 1 ? 0.4 : 0) : d.phase + (i === 1 || i === 2 ? Math.PI : 0); h.rotation.x = Math.sin(ph) * amp; knees[i].rotation.x = Math.max(0, Math.sin(ph + 1.6)) * amp * 1.1 + 0.05; });
@@ -429,7 +478,7 @@ function makePeacock(bodyMat, bodyG, fMat, fGeo, home) {
     else if (o.fan) sp = 0;
     else { o.wait -= dt; if (o.wait > 0) sp = 0; else { sp = 0.55; o.tyaw = Math.atan2(o.tx - p.x, o.tz - p.z); if (Math.hypot(o.tx - p.x, o.tz - p.z) < 0.5) { const a = rr(0, 6.28), r = rr(1, 7); o.tx = home.x + Math.cos(a) * r; o.tz = home.z + Math.sin(a) * r; o.wait = rr(2, 6); } } }
     o.yaw += angD(o.tyaw, o.yaw) * Math.min(1, dt * 3); p.x += Math.sin(o.yaw) * sp * dt; p.z += Math.cos(o.yaw) * sp * dt; world.resolve(p, 0.4); g.rotation.y = o.yaw;
-    o.f += ((o.fan ? 1 : 0) - o.f) * Math.min(1, dt * 1.5); g.position.y = Math.abs(Math.sin(t * 5 + home.x)) * 0.02 * (sp > 0 ? 1 : 0);
+    o.f += ((o.fan ? 1 : 0) - o.f) * Math.min(1, dt * 1.5); g.position.y = world.groundY(p.x, p.z) + Math.abs(Math.sin(t * 5 + home.x)) * 0.02 * (sp > 0 ? 1 : 0);
     if (Math.abs(o.f - o.lastF) > 0.002 || o.f > 0.9) { o.lastF = o.f; pose(o.f, t); }
   };
   return o;
@@ -477,20 +526,20 @@ export function createWildlife(scene, world) {
   // ---- 4 Horses in the eastern meadow: graze -> walk -> trot (animation never frozen) ----
   for (let i = 0; i < 4; i++) {
     const it = modelItem('horse', SIZE.horse); if (!it) continue; const hx = 160 + rr(-14, 14), hz = -14 + rr(-14, 14);
-    it.obj.position.set(hx, 0, hz); scene.add(it.obj); horses.push({ it, home: { x: 160, z: -14 }, st: 'graze', timer: rr(2, 8), tx: hx, tz: hz, yaw: rr(0, 6.28), tyaw: 0, sp: 0 });
+    it.obj.position.set(hx, world.groundY(hx, hz), hz); scene.add(it.obj); horses.push({ it, home: { x: 160, z: -14 }, st: 'graze', timer: rr(2, 8), tx: hx, tz: hz, yaw: rr(0, 6.28), tyaw: 0, sp: 0 });
   }
   // ---- 12 spotted deer in 3 herds ----
   const coat = M({ map: spotTex(), roughness: 0.85 }), leg = M({ color: 0xa8602e, roughness: 0.9 });
   const gs = deerGeo(1), gd = deerGeo(0.55);
   const G = { body: gs.body, headStag: gs.head, headDoe: gd.head, upper: new THREE.CylinderGeometry(0.05, 0.035, 0.46, 6).translate(0, -0.23, 0), lower: new THREE.CylinderGeometry(0.03, 0.022, 0.46, 6).translate(0, -0.23, 0) };
   [[88, -52], [-70, -100], [55, 45]].forEach((h, hi) => {
-    const herd = []; for (let k = 0; k < 4; k++) { const d = makeDeer(G, { coat, leg }, { x: h[0], z: h[1] }, k < 2); scene.add(d.group); herd.push(d); deer.push(d); } herds.push(herd);
+    const herd = []; for (let k = 0; k < 4; k++) { const d = makeDeer(G, { coat, leg }, { x: h[0], z: h[1] }, k < 2); d.group.position.y = world.groundY(d.group.position.x, d.group.position.z); scene.add(d.group); herd.push(d); deer.push(d); } herds.push(herd);
   });
   // ---- 6 peacocks (3 at the Ashram, 3 at the Glade) ----
   const pBody = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.35, emissive: 0x041a24 }), pG = peacockGeo();
   const fMat = new THREE.MeshStandardMaterial({ map: featherTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.6, emissive: 0x0a3a2a });
   const fGeo = new THREE.PlaneGeometry(0.3, 1.3);
-  [[-12, -18], [12, -20], [22, 4], [98, -4], [124, -36], [88, -34]].forEach(h => { const p = makePeacock(pBody, pG, fMat, fGeo, { x: h[0], z: h[1] }); scene.add(p.group); peas.push(p); });
+  [[-12, -18], [12, -20], [22, 4], [98, -4], [124, -36], [88, -34]].forEach(h => { const p = makePeacock(pBody, pG, fMat, fGeo, { x: h[0], z: h[1] }); p.group.position.y = world.groundY(p.group.position.x, p.group.position.z); scene.add(p.group); peas.push(p); });
 
   // ---- 44 butterflies (instanced wing pairs) over wildflowers and lotus pads ----
   const NB = 44, wtx = wingTex(), wg = new THREE.PlaneGeometry(0.2, 0.17).rotateX(-Math.PI / 2);
@@ -518,7 +567,7 @@ export function createWildlife(scene, world) {
         const p = h.it.obj.position; h.timer -= dt; let sp = 0, ts = 0.2;
         if (h.st === 'graze') { if (h.timer <= 0) { const a = rr(0, 6.28), r = rr(5, 20); h.tx = h.home.x + Math.cos(a) * r; h.tz = h.home.z + Math.sin(a) * r; h.st = Math.random() < 0.35 ? 'trot' : 'walk'; h.timer = 20; } }
         else { sp = h.st === 'trot' ? 3.4 : 1.4; ts = h.st === 'trot' ? 0.85 : 0.45; h.tyaw = Math.atan2(h.tx - p.x, h.tz - p.z); if (Math.hypot(h.tx - p.x, h.tz - p.z) < 1.2 || h.timer <= 0) { h.st = 'graze'; h.timer = rr(4, 9); } }
-        h.yaw += angD(h.tyaw, h.yaw) * Math.min(1, dt * 2); if (sp > 0) { p.x += Math.sin(h.yaw) * sp * dt; p.z += Math.cos(h.yaw) * sp * dt; world.resolve(p, 0.8); }
+        h.yaw += angD(h.tyaw, h.yaw) * Math.min(1, dt * 2); if (sp > 0) { p.x += Math.sin(h.yaw) * sp * dt; p.z += Math.cos(h.yaw) * sp * dt; world.resolve(p, 0.8); } p.y = world.groundY(p.x, p.z);
         h.it.obj.rotation.y = h.yaw; h.it.ts(ts); h.it.upd(dt);
       });
       deer.forEach(d => d.update(dt, t, pp, run, fired, world));
@@ -526,7 +575,7 @@ export function createWildlife(scene, world) {
       peas.forEach(p => p.update(dt, t, pp, world)); fMat.emissiveIntensity = 0.35 + 0.25 * Math.sin(t * 1.7);
       for (let i = 0; i < NB; i++) {
         const f = bf[i], a = t * f.sp + f.ph, p = bpos(f, a), q = bpos(f, a + 0.05), ang = 0.25 + 0.95 * Math.abs(Math.sin(t * f.fl + f.ph));
-        BD.position.set(p[0], p[1], p[2]); BD.rotation.order = 'YXZ'; BD.rotation.set(0, Math.atan2(q[0] - p[0], q[2] - p[2]), 0); BD.updateMatrix(); bodyI.setMatrixAt(i, BD.matrix);
+        BD.position.set(p[0], p[1] + world.groundY(p[0], p[2]), p[2]); BD.rotation.order = 'YXZ'; BD.rotation.set(0, Math.atan2(q[0] - p[0], q[2] - p[2]), 0); BD.updateMatrix(); bodyI.setMatrixAt(i, BD.matrix);
         BD.rotation.z = ang; BD.updateMatrix(); wl.setMatrixAt(i, BD.matrix); BD.rotation.z = -ang; BD.updateMatrix(); wr.setMatrixAt(i, BD.matrix);
       }
       wl.instanceMatrix.needsUpdate = wr.instanceMatrix.needsUpdate = bodyI.instanceMatrix.needsUpdate = true;
