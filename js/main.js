@@ -30,7 +30,7 @@ const hud = {
   dialogue(name, text) { show('dlgName', true); $('dlgName').textContent = name; $('dlgText').textContent = text; show('dialogue', !!text); },
   gameOver() {
     state = 'dead'; show('gameover', true);
-    $('goStats').textContent = `Wave ${story.wave} · ${combat.player.kills} asuras slain`;
+    $('goStats').textContent = `Wave ${story.wave} \u00b7 ${combat.player.kills} asuras slain`;
     if (document.pointerLockElement) document.exitPointerLock();
   }
 };
@@ -45,7 +45,7 @@ function updateHud() {
   const p = combat.player;
   $('hpFill').style.width = (p.hp / p.maxHp * 100) + '%'; $('hpTxt').textContent = Math.ceil(p.hp);
   $('enFill').style.width = p.energy + '%';
-  $('sanj').textContent = '❖'.repeat(p.sanj);
+  $('sanj').textContent = '\u2756'.repeat(p.sanj);
   $('waveTxt').textContent = story.hudText();
   ASTRAS.forEach((a, i) => { const e = $('slot' + i); e.classList.toggle('on', p.arrow === i); e.classList.toggle('locked', !p.unlocked[i]); e.classList.toggle('low', p.energy < a.cost); });
   $('slotX').style.setProperty('--cd', (p.shieldCd > 0 ? (1 - p.shieldCd / 6) * 100 : 100) + '%');
@@ -79,6 +79,7 @@ function updatePlayer(dt) {
   world.waterStep(dt, g.position, speed, !wasGround && pl.grounded);   // Phase 3.5: wading / jump splashes
   g.rotation.y = pl.yaw;
   rama.setMotion(speed, f < 0 ? -1 : 1, pl.sprint);
+  Object.assign(rama.pose, { grounded: pl.grounded, vy: pl.vy, aim: p.aim, pitch: -(pl.pitch - 0.25) * 0.55 });   // Phase 3.6b: feeds the bone-layer animation (jump, landing, archer stance)
 }
 
 const _t = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3();
