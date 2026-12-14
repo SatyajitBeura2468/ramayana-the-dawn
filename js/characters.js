@@ -233,6 +233,7 @@ export function createEnemy(type, mods = {}) {
   };
   if (m) { model = m.obj; model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; o.material = prep(o.material); } }); anim = new Anim(model, m.anims, null); }
   else { model = primitive(def.tint); model.traverse(o => { if (o.isMesh) o.material = prep(o.material); }); anim = new Anim(model, null, model); }
+  if (m && (def.model || 'soldier') === 'soldier') model.rotation.y = Math.PI;   // Soldier.glb natively faces -Z (Xbot faces +Z); combat.js aims group +Z at Rama
   g.add(model); g.rotation.order = 'YXZ'; g.updateMatrixWorld(true);   // YXZ: death tilt is about the asura's OWN x axis (falls backward relative to where it faces)
   // Phase 3.6b: horns, eyes, crown, armour and weapons are parented to real skeleton bones (placed in bind-pose metres, world-scale compensated by attachToBone)
   let bones = m ? getBones(model, 'Asura ' + type) : null; if (bones && !bones.ok) bones = null;
