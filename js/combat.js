@@ -76,6 +76,7 @@ export class Combat {
     this.aimLine.frustumCulled = false; this.aimLine.visible = false; scene.add(this.aimLine);
     this.shield = new THREE.Mesh(new THREE.SphereGeometry(2, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffc84a, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     this.shield.visible = false; scene.add(this.shield);
+    this.ringGeo = new THREE.RingGeometry(0.85, 1, 28).rotateX(-Math.PI / 2);   // Phase 3.7a: shared ground shockwave ring
     this.shaftGeo = new THREE.CylinderGeometry(0.02, 0.02, 1.2, 5).rotateX(Math.PI / 2);
     this.tipGeo = new THREE.ConeGeometry(0.05, 0.22, 6).rotateX(Math.PI / 2);
     this.fletchGeo = new THREE.BoxGeometry(0.12, 0.01, 0.2);
@@ -285,6 +286,17 @@ export class Combat {
     this.updateAim();
   }
 
+  // Phase 3.7a: ground shockwave ring + dust cloud (Danava smash, Kumbhakarna footsteps and smash)
+  ringFx(x, z, r, col) {
+    const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(x, this.world.groundY(x, z) + 0.12, z); this.scene.add(m); this.fx.push({ mesh: m, t: 0, dur: 0.65, to: r });
+  }
+  stomp(x, z, S, big) {
+    _v.set(x, this.world.groundY(x, z) + 0.2, z); this.parts.burst(_v, S.dust, big ? S.n : Math.ceil(S.n * 0.6), 3.5 + S.r * 0.25, 0.9, -1.5);
+    if (S.ring) this.ringFx(x, z, big ? S.r : S.r * 0.7, S.ring);
+    const pp = this.rama.group.position, d = Math.hypot(pp.x - x, pp.z - z); if (d < S.r * 2.5) this.hud.shake(Math.min(0.2, (big ? 0.2 : 0.08) * (1 - d / (S.r * 2.5))));
+  }
+
   updateEnemy(e, dt) {
     const g = e.group, pl = this.rama.group.position;
     if (e.dead) {
@@ -312,7 +324,10 @@ export class Combat {
       if (e.castT >= 0) {                                                                              // Phase 3.6b: 0.45 s cast (arms overhead, torso arch) THEN the shadow bolt
         sp = 0; e.castT += dt;
         if (e.castT >= 0.45) { this.enemyBolt(e); e.castT = -1; e.cd = e.def.boss ? 1.4 : 2.6; }
-      } else if (s.stun <= 0 && dist > 9 && dist < 26 && e.cd <= 0) { e.castT = 0.0001; e.cd = 99; sp = 0; }
+      } else if (s.stun <= 0 && dist > 9 && dist < 26 && e.cd <= 0) {
+        e.castT = 0.0001; e.cd = 99; sp = 0;
+        if (e.def.mist) { _v.set(g.position.x, g.position.y + 0.9, g.position.z); this.parts.burst(_v, e.def.mist, 26, 3.5, 0.9, 0.5); }   // phantom mist burst when the cast begins
+      }
     } else {
       if (dist <= reach) sp = 0;
       if (e.atkT >= 0) sp = 0;
@@ -327,6 +342,7 @@ export class Combat {
             e.hitDone = true;
             if (dist <= reach + 0.5 && this.rama.group.position.y - this.world.groundY(pl.x, pl.z) < 0.5) this.hurtPlayer(e.dmg);   // jump or sidestep and it whiffs
             _v.set(g.position.x + dx / dist * (e.r + 0.5), g.position.y + 0.1, g.position.z + dz / dist * (e.r + 0.5)); this.parts.burst(_v, 0xc8b090, 14, 3.2, 0.7, -2);   // dust burst
+            if (e.def.stomp) this.stomp(_v.x, _v.z, e.def.stomp, true);                                    // heavy stomp: dust + shockwave ring (Danava, Kumbhakarna)
             if (this.audio.noise) this.audio.noise(0.3, 0.22, 700, 'bandpass', 2600);                    // swing whoosh
           }
           if (e.atkT >= 0.75) e.atkT = -1;
@@ -341,9 +357,13 @@ export class Combat {
       if (d2 < m * m && d2 > 1e-4) { const d = Math.sqrt(d2), k = (m - d) * 0.5 / d; g.position.x += ox * k; g.position.z += oz * k; }
     }
     this.world.resolve(g.position, e.r);
-    g.position.y = this.world.groundY(g.position.x, g.position.z);   // Phase 3.6a: asuras follow the hills
+    g.position.y = this.world.groundY(g.position.x, g.position.z) + (e.def.hover ? 0.35 + 0.1 * Math.sin(this.time * 2.2 + e.phase) : 0);   // follow the hills; Mayavi levitates (+0.35 m, bobbing)
+    const T = e.def.trail;
+    if (T && sp > 2.5 && Math.random() < dt * T[1]) { _v.set(g.position.x - Math.sin(g.rotation.y) * 0.6 + (Math.random() - 0.5) * 0.4, g.position.y + 0.3 + Math.random() * 0.9, g.position.z - Math.cos(g.rotation.y) * 0.6 + (Math.random() - 0.5) * 0.4); this.parts.burst(_v, T[0], 1, 0.7, 0.55, 0.3); }   // speed sparks / phantom mist trail
+    const ST = e.def.stomp;
+    if (ST && ST.steps && sp > 0.4) { e.stepAcc += sp * dt; if (e.stepAcc > ST.stride) { e.stepAcc = 0; this.stomp(g.position.x, g.position.z, ST, false); } }   // titan footfall shockwave
     if (s.stun > 0 || sp < 0.2) e.anim.play('idle', 0.2, 1); else e.anim.play(sp > 5 ? 'run' : 'walk', 0.2, Math.max(0.6, sp / 4));
-    const P = e.pose; P.atkT = e.atkT; P.castT = e.castT; P.stag = Math.max(0, e.stag); P.stagAmp = e.def.boss ? 0.45 : 1; P.stun = s.stun > 0; P.dead = false;
+    const P = e.pose; P.atkT = e.atkT; P.castT = e.castT; P.stag = Math.max(0, e.stag); P.stagAmp = e.def.boss ? 0.45 : 1; P.stun = s.stun > 0; P.dead = false; P.spd = sp; P.shield = e.shield > 0;
     e.anim.update(dt, sp);
     // flash + bars
     if (e.flash > 0) { e.flash -= dt; e.mats.forEach(m => m.emissive && m.emissive.setHex(e.flash > 0 ? 0xff4020 : e.baseEm)); }
