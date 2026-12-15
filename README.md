@@ -1,8 +1,8 @@
-# रामायण: THE DAWN — Part I
+# रामायण: THE DAWN - Part I
 
-A story-driven 3D third-person mythological action-archery game. Three.js r128, no build step. By **Satyajit Beura — The Beura Labs**.
+A story-driven 3D third-person mythological action-archery game. Three.js r128, no build step. By **Satyajit Beura - The Beura Labs**.
 
-> Work in progress — see [PROGRESS.md](./PROGRESS.md) for the phase checklist.
+> Work in progress - see [PROGRESS.md](./PROGRESS.md) for the phase checklist.
 
 ## Run locally
 
@@ -18,8 +18,8 @@ Open http://localhost:8000 · Live: https://satyajitbeura2468.github.io/ramayana
 
 | Key | Action |
 |---|---|
-| W / S | Move forward / back |
-| A / D | Turn |
+| W A S D / arrows | Move relative to the camera (Rama turns to face where he runs) |
+| Mouse / right-drag | Orbit the camera (click the game to capture the mouse) |
 | Shift / Space | Run / Jump |
 | Q | Aim (arc + lock-on assist) |
 | E | Single shot (hold to draw) |
