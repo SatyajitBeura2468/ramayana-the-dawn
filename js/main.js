@@ -15,7 +15,8 @@ let renderer, scene, camera, world, rama, combat, story;
 const keys = {};
 let shiftHeld = false;   // Phase 3.6a: mirrors e.shiftKey on every key event so Shift can never stick or be missed
 const set = { sens: 1, mouse: true };
-const pl = { yaw: Math.PI, pitch: 0.25, vy: 0, grounded: true, speed: 0, sprint: false };
+const cam = { yaw: Math.PI, pitch: 0.25, idle: 9, bobT: 0, bobW: 0, roll: 0 };   // Phase 3.7a: camera orbit is separate from Rama's facing
+const pl = { facingYaw: Math.PI, turnRate: 0, iz: 0, vy: 0, grounded: true, speed: 0, sprint: false };
 const clock = new THREE.Clock();
 
 const hud = {
@@ -52,21 +53,35 @@ function updateHud() {
   $('cross').classList.toggle('on', p.aim && p.alive); $('cross').classList.toggle('lock', !!combat.lock);
   if (waypoint) {
     const g = rama.group.position, dx = waypoint.x - g.x, dz = waypoint.z - g.z;
-    $('cmpArrow').style.transform = `rotate(${-(Math.atan2(dx, dz) - pl.yaw)}rad)`;
+    $('cmpArrow').style.transform = `rotate(${-(Math.atan2(dx, dz) - cam.yaw)}rad)`;
     $('cmpDist').textContent = Math.round(Math.hypot(dx, dz)) + 'm';
   }
 }
 
+const angDiff = (a, b) => ((a - b + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;   // shortest signed angle a - b
+const _foot = new THREE.Vector3();
+
 function updatePlayer(dt) {
   const p = combat.player; if (!p.alive) return;
   const g = rama.group, wasGround = pl.grounded;
-  // Phase 3.6a: WASD and Arrow keys both work; Shift sprints reliably (11.5 vs walk 6.0).
-  pl.yaw += ((keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0)) * 2.4 * dt;
-  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  // Phase 3.7a: camera-relative movement. W/Up forward, S/Down back, A/Left left, D/Right right (relative to the camera orbit yaw).
+  const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), iz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  pl.iz = iz;
   const shift = !!(keys.ShiftLeft || keys.ShiftRight || shiftHeld);
+  const locked = p.aim || p.drawing || p.rapid;                    // aiming or drawing: Rama faces the camera and strafes
   const run = shift && !p.aim;
-  const sp = (run ? 11.5 : 6) * (p.aim ? 0.55 : 1) * (f < 0 ? 0.6 : 1) * (p.drawing ? 0.7 : 1);
-  g.position.x += Math.sin(pl.yaw) * f * sp * dt; g.position.z += Math.cos(pl.yaw) * f * sp * dt;
+  const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), rx = -fz, rz = fx;   // camera forward / right on the ground plane
+  let dx = fx * iz + rx * ix, dz = fz * iz + rz * ix; const dl = Math.hypot(dx, dz), moving = dl > 0.01;
+  if (moving) { dx /= dl; dz /= dl; }                              // normalised: no faster diagonals
+  // Phase 3.7a stride matching: walk 4.6 m/s (Xbot walk clip timeScale = speed / 2.2), sprint 10.2 m/s (run clip timeScale = speed / 5.4)
+  let sp = (run ? 10.2 : 4.6) * (p.aim ? 0.55 : 1) * (p.drawing ? 0.7 : 1);
+  // facing: toward the movement direction when free, locked to the camera when aiming
+  const prevFace = pl.facingYaw, target = locked ? cam.yaw : moving ? Math.atan2(dx, dz) : pl.facingYaw;
+  pl.facingYaw += angDiff(target, pl.facingYaw) * (1 - Math.exp(-(locked ? 18 : 12) * dt));
+  const tr = angDiff(pl.facingYaw, prevFace) / Math.max(dt, 1e-4); pl.turnRate += (Math.max(-9, Math.min(9, tr)) - pl.turnRate) * (1 - Math.exp(-10 * dt));
+  const fwd = Math.sin(pl.facingYaw) * dx + Math.cos(pl.facingYaw) * dz;   // >0 moving the way Rama faces
+  if (locked && moving && fwd < -0.3) sp *= 0.75;                  // backpedal while aiming
+  if (moving) { g.position.x += dx * sp * dt; g.position.z += dz * sp * dt; }
   if (keys.Space && pl.grounded) { pl.vy = 8; pl.grounded = false; }
   pl.vy -= 24 * dt; g.position.y += pl.vy * dt;
   let gy = world.groundY(g.position.x, g.position.z);   // rolling terrain height (0.3 on top of the Thunder Falls stone bridge)
@@ -74,26 +89,47 @@ function updatePlayer(dt) {
   if (g.position.y <= gy) { g.position.y = gy; pl.vy = 0; pl.grounded = true; }
   world.resolve(g.position, 0.5);
   gy = world.groundY(g.position.x, g.position.z); if (pl.grounded) g.position.y = gy;   // re-ground after collision pushes
-  const speed = Math.abs(f) * sp;
-  pl.speed = speed; pl.sprint = run && Math.abs(f) > 0;
+  const speed = moving ? sp : 0;
+  pl.speed = speed; pl.sprint = run && moving;
   world.waterStep(dt, g.position, speed, !wasGround && pl.grounded);   // Phase 3.5: wading / jump splashes
-  g.rotation.y = pl.yaw;
-  rama.setMotion(speed, f < 0 ? -1 : 1, pl.sprint);
-  Object.assign(rama.pose, { grounded: pl.grounded, vy: pl.vy, aim: p.aim, pitch: -(pl.pitch - 0.25) * 0.55 });   // Phase 3.6b: feeds the bone-layer animation (jump, landing, archer stance)
+  g.rotation.y = pl.facingYaw;
+  rama.setMotion(speed, locked && fwd < -0.3 ? -1 : 1, pl.sprint);
+  Object.assign(rama.pose, { grounded: pl.grounded, vy: pl.vy, aim: p.aim, pitch: -(cam.pitch - 0.25) * 0.55, turn: speed > 1 ? pl.turnRate : 0 });   // feeds the bone-layer animation
+  footsteps();
+}
+
+// Phase 3.7a: footstep dust puffs + soft thuds, synced to the stride phase of the walk/run clip (two footfalls per cycle)
+let lastStep = -1;
+function footsteps() {
+  if (!pl.grounded || pl.speed < 1.2) { lastStep = -1; return; }
+  const s = rama.stridePhase() < 0.5 ? 0 : 1;
+  if (lastStep < 0) { lastStep = s; return; }
+  if (s === lastStep) return;
+  lastStep = s;
+  const g = rama.group.position, f = pl.facingYaw, side = s ? 1 : -1, x = g.x + -Math.cos(f) * 0.13 * side, z = g.z + Math.sin(f) * 0.13 * side;
+  audio.noise(pl.sprint ? 0.1 : 0.08, pl.sprint ? 0.07 : 0.045, 180, 'lowpass', 70); audio.tone(pl.sprint ? 78 : 66, 0.09, 'sine', pl.sprint ? 0.06 : 0.035, 42);
+  if (!world.inWater(x, z)) combat.parts.burst(_foot.set(x, world.groundY(x, z) + 0.06, z), 0xb9a888, pl.sprint ? 6 : 3, pl.sprint ? 2.4 : 1.4, 0.55, -1.5);
 }
 
 const _t = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3();
 function updateCamera(dt) {
   const g = rama.group, p = combat.player;
+  // gently swing the camera behind Rama while he runs (not while orbiting by hand, aiming, or coming toward the camera)
+  cam.idle += dt;
+  if (!p.aim && !p.drawing && pl.speed > 1 && pl.iz >= 0 && cam.idle > 1.2) cam.yaw += angDiff(pl.facingYaw, cam.yaw) * (1 - Math.exp(-0.9 * dt));
   const dist = p.aim ? 3.4 : 6.8, side = p.aim ? 1.0 : 0;
   _t.set(g.position.x, g.position.y + 1.6, g.position.z);
-  const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw), rx = -fz, rz = fx, cp = Math.cos(pl.pitch), sp = Math.sin(pl.pitch);
+  const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), rx = -fz, rz = fx, cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   _want.set(_t.x - fx * dist * cp + rx * side, _t.y + dist * sp, _t.z - fz * dist * cp + rz * side);
-  camera.position.lerp(_want, 1 - Math.exp(-14 * dt));
+  camera.position.lerp(_want, 1 - Math.exp(-(p.aim ? 14 : 9) * dt));   // a touch of lag when running, snappy when aiming
+  // damped walk / run bob (off when aiming)
+  const wantBob = pl.grounded && pl.speed > 1 && !p.aim ? 1 : 0; cam.bobW += (wantBob - cam.bobW) * (1 - Math.exp(-6 * dt)); cam.bobT += pl.speed * dt * 0.62;
+  camera.position.y += Math.sin(cam.bobT * 2) * (pl.sprint ? 0.05 : 0.028) * cam.bobW;
   const camFloor = world.groundY(camera.position.x, camera.position.z) + 0.5; if (camera.position.y < camFloor) camera.position.y = camFloor;   // never dip below the hills
   _look.set(_t.x + fx * 10, _t.y - sp * 10, _t.z + fz * 10);
   if (shakeAmt > 0.001) { camera.position.x += (Math.random() - 0.5) * shakeAmt; camera.position.y += (Math.random() - 0.5) * shakeAmt; shakeAmt *= Math.exp(-8 * dt); }
   camera.lookAt(_look);
+  const bank = Math.max(-0.045, Math.min(0.045, -pl.turnRate * 0.007 * (p.aim ? 0 : 1))); cam.roll += (bank - cam.roll) * (1 - Math.exp(-5 * dt)); camera.rotateZ(cam.roll);   // subtle banking in turns
   const fov = p.aim ? 50 : pl.sprint ? 66 : 60;   // wider FOV while sprinting
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-8 * dt)); camera.updateProjectionMatrix(); }
 }
@@ -106,7 +142,7 @@ function titleCamera(t) {
 function startEndless() {
   audio.init(); audio.conch();
   show('title', false); show('hud', true); state = 'play';
-  rama.group.position.set(0, world.groundY(0, 6), 6); pl.yaw = Math.PI; pl.pitch = 0.25; pl.vy = 0; pl.grounded = true; pl.speed = 0; pl.sprint = false;
+  rama.group.position.set(0, world.groundY(0, 6), 6); cam.yaw = Math.PI; cam.pitch = 0.25; cam.idle = 9; pl.facingYaw = Math.PI; pl.turnRate = 0; pl.vy = 0; pl.grounded = true; pl.speed = 0; pl.sprint = false;
   combat.reset(true); story.startEndless(); hud.setWaypoint(null); show('gameover', false);
   camera.position.set(0, 4, 12);
 }
@@ -149,7 +185,16 @@ function bindInput() {
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && state === 'play' && !paused && $('settings').classList.contains('hidden')) setPause(true); });
   document.addEventListener('mousemove', e => {
     if (document.pointerLockElement !== renderer.domElement || paused || state !== 'play') return;
-    pl.yaw -= e.movementX * 0.0022 * set.sens; pl.pitch = Math.max(-0.25, Math.min(0.9, pl.pitch + e.movementY * 0.0022 * set.sens));
+    cam.yaw -= e.movementX * 0.0022 * set.sens; cam.pitch = Math.max(-0.25, Math.min(0.9, cam.pitch + e.movementY * 0.0022 * set.sens)); cam.idle = 0;
+  });
+  // Phase 3.7a: without pointer lock, hold the right mouse button and drag to orbit the camera
+  let orbiting = false;
+  renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+  renderer.domElement.addEventListener('mousedown', e => { if (e.button === 2) orbiting = true; });
+  addEventListener('mouseup', e => { if (e.button === 2) orbiting = false; });
+  document.addEventListener('mousemove', e => {
+    if (!orbiting || document.pointerLockElement === renderer.domElement || paused || state !== 'play') return;
+    cam.yaw -= e.movementX * 0.0055 * set.sens; cam.pitch = Math.max(-0.25, Math.min(0.9, cam.pitch + e.movementY * 0.0055 * set.sens)); cam.idle = 0;
   });
   $('btnEndless').onclick = startEndless;
   $('btnCredits').onclick = () => { audio.init(); show('title', false); const c = $('credits'); show('credits', true); const s = c.querySelector('.credits-scroll'); s.style.animation = 'none'; void s.offsetWidth; s.style.animation = ''; audio.setAct('newdawn'); };
@@ -169,7 +214,7 @@ function loop() {
   if (state === 'title' || state === 'loading') { world.update(dt, t, new THREE.Vector3(0, 0, -10)); titleCamera(t); }
   else if (!paused) {
     story.update(dt); updatePlayer(dt); combat.update(dt);
-    rama.update(dt, pl.speed);   // actual movement speed (walk 6, sprint 11.5)
+    rama.update(dt, pl.speed);   // actual movement speed (walk 4.6, sprint 10.2)
     world.update(dt, t, rama.group.position); updateCamera(dt); updateHud();
   }
   world.followCamera(camera);
