@@ -26,7 +26,7 @@ export class RamaRig {
   onShield() { this.s.shield = 0.4; }                       // 0.4 s dual-arm Raksha sweep
   begin() { restore(this.snap); }
 
-  // P = { grounded, vy, aim, draw (0..1), rapid, sprint, pitch (arm elevation, rad) }
+  // P = { grounded, vy, aim, draw (0..1), rapid, sprint, pitch (arm elevation, rad), turn (yaw rate, rad/s) }
   apply(dt, P) {
     const s = this.s, b = this.b, R = this.root; s.t += dt;
     R.updateMatrixWorld(true); R.getWorldQuaternion(_rq);
@@ -47,6 +47,8 @@ export class RamaRig {
 
     // ---- locomotion layers ----
     rotWorld(b.spine, rx, 0.26 * s.sprint); rotWorld(b.chest, rx, 0.1 * s.sprint); rotWorld(b.head, rx, -0.16 * s.sprint);          // forward sprint lean
+    const lean = Math.max(-0.2, Math.min(0.2, -(P.turn || 0) * 0.03));                                                                // Phase 3.7a: torso leans into turns (pl.turnRate)
+    if (Math.abs(lean) > 0.002) { rotWorld(b.chest, rz, lean); rotWorld(b.spine, rz, lean * 0.6); rotWorld(b.head, rz, -lean * 0.5); }
     if (s.air > 0.01) {                                                                                                              // jump / mid-air: tuck legs, arms up for balance
       rotWorld(b.lUpLeg, rx, -0.6 * s.air); rotWorld(b.rUpLeg, rx, -0.35 * s.air); rotWorld(b.lLeg, rx, 1.0 * s.air); rotWorld(b.rLeg, rx, 0.65 * s.air);
       rotWorld(b.lArm, rz, 0.95 * s.air); rotWorld(b.rArm, rz, -0.95 * s.air); rotWorld(b.chest, rx, 0.05 * s.air);
