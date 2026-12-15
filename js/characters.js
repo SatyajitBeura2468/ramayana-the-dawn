@@ -5,6 +5,7 @@ import { A, TEX_DEFS, MODEL_DEFS, cloneModel } from './assets.js';
 import { merge, paint } from './gfx.js';
 import { getBones, attachToBone } from './rig.js';   // Phase 3.6b: real skeleton bones
 import { RamaRig, AsuraRig } from './poses.js';       // Phase 3.6b: procedural bone-layer animation
+import { dressAsura } from './asuras.js';             // Phase 3.7a: unique silhouettes, gear and elemental auras per asura type
 
 // Phase 3 assets (flags are read when main.js calls loadAssets, after all modules evaluate)
 ['leather', 'slate', 'volcanic', 'lava', 'metalR'].forEach(k => { TEX_DEFS[k].core = 1; });
@@ -38,12 +39,12 @@ export const RES = {
 
 export const ENEMY_TYPES = {
   rakshasa:    { name: 'Rakshasa',    hp: 45,   shield: 0,  spd: 4.2, dmg: 8,  r: 0.6,  scale: 1.0,  tint: 0xc08a78, skin: 'leather', horn: 'ivory', mace: 0.9 },
-  danava:      { name: 'Danava',      hp: 130,  shield: 60, spd: 3.0, dmg: 14, r: 0.8,  scale: 1.25, tint: 0x8a7468, skin: 'leather', horn: 'ivory', armor: true, mace: 1.3 },
-  mayavi:      { name: 'Mayavi',      hp: 80,   shield: 0,  spd: 3.2, dmg: 10, r: 0.6,  scale: 1.0,  tint: 0x7a4ab0, emis: 0x5a2a90, alpha: 0.7, ranged: true, model: 'xbot', cloak: true },
+  danava:      { name: 'Danava',      hp: 130,  shield: 60, spd: 3.0, dmg: 14, r: 0.8,  scale: 1.25, tint: 0x8a7468, skin: 'leather', horn: 'ivory', armor: true, mace: 1.3, stomp: { dust: 0xc8a060, n: 26, r: 3.2, ring: 0xffb040 } },
+  mayavi:      { name: 'Mayavi',      hp: 80,   shield: 0,  spd: 3.2, dmg: 10, r: 0.6,  scale: 1.0,  tint: 0x7a4ab0, emis: 0x5a2a90, alpha: 0.7, ranged: true, model: 'xbot', cloak: true, hover: true, mist: 0xa060ff, trail: [0x9a60ff, 45] },
   agnidaitya:  { name: 'Agnidaitya',  hp: 130,  shield: 0,  spd: 3.6, dmg: 12, r: 0.7,  scale: 1.1,  tint: 0x8a6a5c, skin: 'volcanic', lava: true, emis: 0xffffff, horn: 'ember' },
-  maricha:     { name: 'Maricha',     hp: 55,   shield: 0,  spd: 6.5, dmg: 7,  r: 0.55, scale: 0.9,  tint: 0xe0b860, skin: 'leather', horn: 'ivory' },
+  maricha:     { name: 'Maricha',     hp: 55,   shield: 0,  spd: 6.5, dmg: 7,  r: 0.55, scale: 0.9,  tint: 0xe0b860, skin: 'leather', horn: 'ivory', trail: [0xffd060, 80] },
   tataka:      { name: 'Tataka',      hp: 110,  shield: 0,  spd: 3.4, dmg: 13, r: 0.7,  scale: 1.15, tint: 0x70a878, skin: 'leather', horn: 'ivory', regen: 6 },
-  kumbhakarna: { name: 'Kumbhakarna', hp: 650,  shield: 0,  spd: 1.6, dmg: 35, r: 1.6,  scale: 2.4,  tint: 0xa09088, skin: 'slate', horn: 'ivory', armor: true, mace: 1.6 },
+  kumbhakarna: { name: 'Kumbhakarna', hp: 650,  shield: 0,  spd: 1.6, dmg: 35, r: 1.6,  scale: 2.4,  tint: 0xa09088, skin: 'slate', horn: 'ivory', armor: true, mace: 1.6, stomp: { dust: 0x9a8a78, n: 34, r: 7, ring: 0xd8c8a0, steps: true, stride: 3.4 } },
   meghnad:     { name: 'Meghnad',     hp: 1000, shield: 0,  spd: 3.0, dmg: 22, r: 1.1,  scale: 1.7,  tint: 0x5a5090, skin: 'slate', horn: 'gold', armor: true, aura: 0x6040ff, emis: 0x201060, ranged: true, boss: true },
   subahu:      { name: 'Subahu',      hp: 1200, shield: 0,  spd: 2.6, dmg: 28, r: 1.4,  scale: 1.9,  tint: 0x44444f, skin: 'slate', metal: 0.6, rough: 0.3, emis: 0x2a0608, emisI: 0.6, horn: 'gold', armor: true, crown: true, rings: true, club: true, ranged: true, boss: true }
 };
@@ -170,8 +171,9 @@ export function createRama() {
   const rig = bones ? new RamaRig(root, bones, bow, cloth) : null;
   const R = {
     group: root, model, anim, bow, bones, rig,
-    pose: { grounded: true, vy: 0, aim: false, draw: 0, rapid: false, sprint: false, pitch: 0 },   // main.js / combat.js feed this every frame
-    setMotion(speed, dir = 1, sprint = false) { const run = sprint || speed > 7.5; R.pose.sprint = sprint; if (speed > 0.3) anim.play(run ? 'run' : 'walk', 0.2, dir * Math.max(0.6, speed / (run ? 9 : 5))); else anim.play('idle', 0.25, 1); },
+    pose: { grounded: true, vy: 0, aim: false, draw: 0, rapid: false, sprint: false, pitch: 0, turn: 0 },   // main.js / combat.js feed this every frame
+    setMotion(speed, dir = 1, sprint = false) { const run = sprint || speed > 7.5; R.pose.sprint = sprint; if (speed > 0.3) anim.play(run ? 'run' : 'walk', 0.18, dir * Math.max(0.4, speed / (run ? 5.4 : 2.2))); else anim.play('idle', 0.25, 1); },   // Phase 3.7a: timeScale = speed / clip speed, zero ice-skating
+    stridePhase() { const a = anim.cur; if (!a) return 0; const d = a.getClip().duration || 1; return (((a.time % d) + d) % d) / d; },   // 0..1 within the walk/run cycle (two footfalls per cycle)
     setDraw(d) { R.pose.draw = d; if (!rig) { bow.userData.setDraw(d); bow.position.y = 1.25 + d * 0.1; } },
     onFire() { if (rig) rig.onFire(); }, onHit() { if (rig) rig.onHit(); }, onShield() { if (rig) rig.onShield(); },
     update(dt, speed) { if (rig) { rig.begin(); anim.update(dt, speed); rig.apply(dt, R.pose); } else anim.update(dt, speed); }
@@ -241,70 +243,15 @@ export function createEnemy(type, mods = {}) {
   const wpos = k => bones ? bones[k].getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 1.3, 0);
   let weapon = null;
 
-  const slate = M({ map: rp('slate', 2, 2), color: type === 'subahu' ? 0x2a2a34 : 0x6a6a76, roughness: 0.4, metalness: 0.5 });
-  const ironMat = M({ color: 0x3a3a40, roughness: 0.4, metalness: 0.7 }), wood = M({ map: A.tex.oak || null, color: 0x6a4a2a, roughness: 1 });
-  const add = o => { o.castShadow = true; g.add(o); return o; };
-
-  if (def.armor) {                     // castle_wall_slates armor
-    if (bones) {                       // shoulder plates on the arm bones, chest plate on Spine2, belt on the Hips
-      [['lArm', 1], ['rArm', -1]].forEach(([k, sd]) => { const q = wpos(k), o = mesh(new THREE.SphereGeometry(0.24, 10, 8), slate); o.scale.y = 0.7; put(k, o, [q.x + sd * 0.05, q.y + 0.06, q.z]); });
-      const c = wpos('chest'), h = wpos('hips');
-      put('chest', mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.45, 10), slate), [0, c.y, c.z]);
-      put('hips', mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 14), slate), [0, h.y + 0.02, h.z], [Math.PI / 2, 0, 0]);
-    } else {
-      [-1, 1].forEach(s => { const p = mesh(new THREE.SphereGeometry(0.24, 10, 8), slate, s * 0.38, 1.55, 0); p.scale.y = 0.7; add(p); });
-      add(mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.45, 10), slate, 0, 1.36, 0)); add(mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 14), slate, 0, 1.08, 0)).rotation.x = Math.PI / 2;
-    }
-  }
-  if (def.horn) {                      // curved horns
-    const hc = { ivory: 0xf0e6c8, gold: 0xffb030, ember: 0xff6a20 }[def.horn], em = def.horn === 'ivory' ? 0 : hc;
-    const hm = M({ color: hc, emissive: em, emissiveIntensity: 0.7, roughness: 0.5 });
-    [-1, 1].forEach(s => { const h = mesh(new THREE.TorusGeometry(0.17, 0.035, 6, 10, Math.PI * 0.8), hm); h.scale.x = s; put('head', h, [s * 0.1, 1.86, 0], [0, 0, -0.3]); });
-  }
+  const pose = { atkT: -1, castT: -1, stag: 0, stagAmp: 1, stun: false, dead: false, deathT: 0, spd: 0, shield: false };
   const eyeM = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
   [-1, 1].forEach(s => { put('head', mesh(new THREE.SphereGeometry(0.024, 6, 6), eyeM), [s * 0.06, 1.72, 0.12]); });
   const eg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff2010, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.5, map: A.glow || null })); eg.scale.setScalar(0.25); put('head', eg, [0, 1.72, 0.14]);
-
-  const addMace = (len, hr, flame) => {
-    const w = new THREE.Group(), inner = new THREE.Group(), headMat = ironMat.clone(); inner.position.y = -0.25; w.add(inner);   // origin of w = the grip point
-    inner.add(mesh(new THREE.CylinderGeometry(0.04 * len, 0.05 * len, len, 6), wood, 0, len / 2, 0));
-    inner.add(mesh(new THREE.SphereGeometry(hr, 10, 8), headMat, 0, len, 0));
-    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, sp = mesh(new THREE.ConeGeometry(hr * 0.2, hr * 0.6, 5), headMat, Math.cos(a) * hr, len, Math.sin(a) * hr); sp.rotation.z = -Math.cos(a) * 1.4; sp.rotation.x = Math.sin(a) * 1.4; inner.add(sp); }
-    if (flame) for (let i = 0; i < 3; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(hr * (1 - i * 0.25), hr * 2.2, 8), new THREE.MeshBasicMaterial({ color: [0xff3a10, 0xff8a20, 0xffe060][i], transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })); f.position.y = len + hr * 1.3; inner.add(f); fx.push((dt, t) => { f.scale.set(1 + Math.sin(t * 11 + i) * 0.1, 1 + Math.sin(t * 15 + i * 2) * 0.2, 1); }); }
-    w.userData.heat = k => { headMat.emissive.setHex(0xff3010); headMat.emissiveIntensity = k * 0.9; };   // weapon glows during the wind-up
-    if (bones) {                       // gripped in the RIGHT HAND so it swings WITH the arm; bind-pose handle points inward/forward (becomes up/forward in the relaxed pose)
-      const hp = wpos('rHand'), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.7, 0, 0.7).normalize());
-      put('rHand', w, [hp.x, hp.y, hp.z], q);
-    } else { w.position.set(0.55, 0.95, 0.4); w.rotation.x = 1.1; g.add(w); }
-    weapon = w;
-  };
-  if (def.mace) addMace(def.mace, 0.16 * def.mace);
-  if (def.club) addMace(1.5, 0.3, true);
-
-  if (def.cloak) {                     // Mayavi: violet emissive cloak, shadow aura, teleport particles
-    const cm = new THREE.MeshBasicMaterial({ color: 0x8a40ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    g.add(mesh(new THREE.CylinderGeometry(0.28, 0.75, 1.7, 16, 1, true), cm, 0, 0.95, 0));
-    const au = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x1a0830, transparent: true, opacity: 0.5, depthWrite: false, map: A.glow || null })); au.scale.set(2.6, 3.2, 1); au.position.y = 1; g.add(au);
-    fx.push((dt, t) => { cm.opacity = 0.3 + Math.sin(t * 9) * 0.1 + (Math.random() < 0.05 ? 0.2 : 0); au.material.opacity = 0.35 + Math.sin(t * 5) * 0.15; });
-    const N = 22, pa = new Float32Array(N * 3), pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pa, 3));
-    const pts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.12, color: 0xc080ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); pts.frustumCulled = false; g.add(pts);
-    fx.push((dt, t) => { for (let i = 0; i < N; i++) { const a = t * 1.5 + i * 0.9, r = 0.5 + 0.25 * Math.sin(t + i); pa[i * 3] = Math.cos(a) * r; pa[i * 3 + 1] = ((t * 0.6 + i * 0.37) % 2) * 1.0 + 0.2; pa[i * 3 + 2] = Math.sin(a) * r; } pg.attributes.position.needsUpdate = true; });
-  }
-  if (def.aura) { const au = new THREE.Sprite(new THREE.SpriteMaterial({ color: def.aura, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, map: A.glow || null })); au.scale.set(3, 3.4, 1); au.position.y = 1; g.add(au); fx.push((dt, t) => { au.material.opacity = 0.28 + Math.sin(t * 4) * 0.1; }); }
-  if (def.crown) {                     // Subahu: golden-crimson crown
-    const cr = M({ color: 0xffb030, emissive: 0xff3a10, emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.3 });
-    put('head', mesh(new THREE.TorusGeometry(0.14, 0.03, 6, 16), cr), [0, 1.96, 0], [Math.PI / 2, 0, 0]);
-    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; put('head', mesh(new THREE.ConeGeometry(0.03, 0.2 + (i % 2) * 0.1, 5), cr), [Math.cos(a) * 0.14, 2.06, Math.sin(a) * 0.14]); }
-  }
-  if (def.rings) {                     // floating dark-energy rings
-    [[1.0, 0.5, 0x4a0a3a], [1.3, 1.0, 0xb01830], [1.6, 1.5, 0x2a0a5a]].forEach(([r, y, c], i) => {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.04, 6, 36), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
-      ring.position.y = y; g.add(ring); fx.push((dt, t) => { ring.rotation.x = Math.PI / 2 + Math.sin(t * 0.8 + i) * 0.4; ring.rotation.y = t * (0.6 + i * 0.3); ring.position.y = y + Math.sin(t * 1.5 + i) * 0.1; });
-    });
-  }
+  // Phase 3.7a: type-specific silhouette (weapons, horns, armour, crowns) + persistent elemental aura, all built in asuras.js
+  weapon = dressAsura({ type, def, g, bones, put, wpos, fx, A, pose }).weapon || null;
   g.scale.setScalar(def.scale);
 
-  const rig = bones ? new AsuraRig(g, bones, weapon) : null, pose = { atkT: -1, castT: -1, stag: 0, stagAmp: 1, stun: false, dead: false, deathT: 0 };
+  const rig = bones ? new AsuraRig(g, bones, weapon) : null;
   const base = anim.update.bind(anim); let tt = 0;
   anim.update = (dt, s) => { if (rig) rig.begin(); base(dt, s); tt += dt; for (let i = 0; i < fx.length; i++) fx[i](dt, tt); if (rig) rig.apply(dt, pose, def.scale); };   // layer procedural bones AFTER the mixer
 
@@ -317,7 +264,7 @@ export function createEnemy(type, mods = {}) {
     h: 1.9 * def.scale, speed: def.spd * (mods.spd || 1), dmg: def.dmg * (mods.dmg || 1),
     status: { burn: 0, slow: 0, poison: 0, stun: 0 }, atk: 0.5, cd: 1 + Math.random() * 2, kb: { x: 0, z: 0 },
     dead: false, deathT: 0, flash: 0, barBack, barFront,
-    rig, pose, weapon, bones, atkT: -1, castT: -1, stag: 0, hitDone: false   // Phase 3.6b telegraph state (driven from combat.js)
+    rig, pose, weapon, bones, atkT: -1, castT: -1, stag: 0, hitDone: false, stepAcc: 0, phase: Math.random() * 6.28   // telegraph state (driven from combat.js)
   };
 }
 
