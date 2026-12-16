@@ -123,6 +123,17 @@ class AudioEngine {
     o.start(t); l.start(t); o.stop(t + 2.7); l.stop(t + 2.7);
   }
   thunder() { this.noise(2.5, 0.5, 400, 'lowpass', 80); this.tone(40, 2.5, 'sine', 0.3, 25); }
+  // Phase 3.7b: soft rain ambience (looping filtered noise), level 0..1; safe to call every frame
+  setRain(v) {
+    this.rainTarget = v;
+    if (!this.ctx) return;
+    if (!this.rainG) {
+      const c = this.ctx, s = c.createBufferSource(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter();
+      s.buffer = this.nb; s.loop = true; s.playbackRate.value = 0.9; hp.type = 'highpass'; hp.frequency.value = 700; lp.type = 'lowpass'; lp.frequency.value = 7000;
+      this.rainG = c.createGain(); this.rainG.gain.value = 0; s.connect(hp); hp.connect(lp); lp.connect(this.rainG); this.rainG.connect(this.master); s.start();
+    }
+    if (this.rainSet !== v) { this.rainSet = v; this.rainG.gain.setTargetAtTime(v * 0.16, this.ctx.currentTime, 0.9); }
+  }
 }
 
 export const audio = new AudioEngine();
