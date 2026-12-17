@@ -6,6 +6,7 @@ import { merge, paint } from './gfx.js';
 import { getBones, attachToBone } from './rig.js';   // Phase 3.6b: real skeleton bones
 import { RamaRig, AsuraRig } from './poses.js';       // Phase 3.6b: procedural bone-layer animation
 import { dressAsura } from './asuras.js';             // Phase 3.7a: unique silhouettes, gear and elemental auras per asura type
+import { createFauna } from './fauna.js';             // Phase 3.7b: cows, monkeys, rabbits, eagles, dragonflies, extra koi
 
 // Phase 3 assets (flags are read when main.js calls loadAssets, after all modules evaluate)
 ['leather', 'slate', 'volcanic', 'lava', 'metalR'].forEach(k => { TEX_DEFS[k].core = 1; });
@@ -459,15 +460,15 @@ function wingTex() {
 export function createWildlife(scene, world) {
   const birds = [], flam = [], horses = [], deer = [], herds = [], peas = [];
 
-  // ---- 10 circling Parrot / Stork ----
-  const cs = [[0, -10], [110, -20], [-20, -60], [60, -90], [-100, -40], [-125, -45], [20, 60], [150, -30], [-10, -150], [80, 20]];
-  for (let i = 0; i < 10; i++) {
+  // ---- 18 circling Parrot / Stork ----
+  const cs = [[0, -10], [110, -20], [-20, -60], [60, -90], [-100, -40], [-125, -45], [20, 60], [150, -30], [-10, -150], [80, 20], [40, -120], [130, 10], [-60, 20], [90, -70], [-90, -90], [30, -180], [-30, 60], [170, -10]];
+  for (let i = 0; i < 18; i++) {
     const key = i % 2 ? 'parrot' : 'stork', it = modelItem(key, SIZE[key]); if (!it) continue;
     scene.add(it.obj); birds.push({ it, cx: cs[i][0], cz: cs[i][1], r: 14 + (i % 5) * 7 + i, h: 12 + (i % 4) * 4 + i * 0.8, sp: (0.14 + (i % 4) * 0.04) * (i % 2 ? 1 : -1), ang: i * 1.3 });
   }
-  // ---- 5 Flamingos (explicit scale 0.015). Flamingo.glb only has a wing-flap clip, so ALL of them glide in flight:
-  //      3 low over the Lotus Pond (h 3.2 / 4.2 / 5.5) + 2 at the Thunder Falls pool ----
-  [['glide', 106, -16, 12, 3.2, 0.24], ['glide', 106, -16, 16, 4.2, -0.2], ['glide', 106, -16, 19, 5.5, 0.22], ['glide', -12, -232, 15, 6, 0.2], ['glide', -12, -232, 22, 8.5, -0.17]].forEach((f, i) => {
+  // ---- 6 Flamingos (explicit scale 0.015). Flamingo.glb only has a wing-flap clip, so ALL of them glide in flight:
+  //      4 low over the Lotus Pond (h 3.2 / 4.2 / 5.5 / 6.8) + 2 at the Thunder Falls pool ----
+  [['glide', 106, -16, 12, 3.2, 0.24], ['glide', 106, -16, 16, 4.2, -0.2], ['glide', 106, -16, 19, 5.5, 0.22], ['glide', -12, -232, 15, 6, 0.2], ['glide', -12, -232, 22, 8.5, -0.17], ['glide', 106, -16, 22, 6.8, -0.18]].forEach((f, i) => {
     const it = modelItem('flamingo', SIZE.flamingo) || procBird(0xff8fa8); scene.add(it.obj);
     flam.push({ it, mode: f[0], cx: f[1], cz: f[2], r: f[3], h: f[4], sp: f[5], ang: i * 1.9 });
   });
@@ -476,21 +477,22 @@ export function createWildlife(scene, world) {
     const it = modelItem('horse', SIZE.horse); if (!it) continue; const hx = 160 + rr(-14, 14), hz = -14 + rr(-14, 14);
     it.obj.position.set(hx, world.groundY(hx, hz), hz); scene.add(it.obj); horses.push({ it, home: { x: 160, z: -14 }, st: 'graze', timer: rr(2, 8), tx: hx, tz: hz, yaw: rr(0, 6.28), tyaw: 0, sp: 0 });
   }
-  // ---- 12 spotted deer in 3 herds ----
+  // ---- 24 spotted deer in 5 herds (one herd right outside the Ashram clearing) ----
   const coat = M({ map: spotTex(), roughness: 0.85 }), leg = M({ color: 0xa8602e, roughness: 0.9 });
   const gs = deerGeo(1), gd = deerGeo(0.55);
   const G = { body: gs.body, headStag: gs.head, headDoe: gd.head, upper: new THREE.CylinderGeometry(0.05, 0.035, 0.46, 6).translate(0, -0.23, 0), lower: new THREE.CylinderGeometry(0.03, 0.022, 0.46, 6).translate(0, -0.23, 0) };
-  [[88, -52], [-70, -100], [55, 45]].forEach((h, hi) => {
-    const herd = []; for (let k = 0; k < 4; k++) { const d = makeDeer(G, { coat, leg }, { x: h[0], z: h[1] }, k < 2); d.group.position.y = world.groundY(d.group.position.x, d.group.position.z); scene.add(d.group); herd.push(d); deer.push(d); } herds.push(herd);
+  const herdSize = [5, 5, 5, 5, 4];
+  [[88, -52], [-70, -100], [55, 45], [38, -46], [150, 22]].forEach((h, hi) => {
+    const herd = []; for (let k = 0; k < herdSize[hi]; k++) { const d = makeDeer(G, { coat, leg }, { x: h[0], z: h[1] }, k < 2); d.group.position.y = world.groundY(d.group.position.x, d.group.position.z); scene.add(d.group); herd.push(d); deer.push(d); } herds.push(herd);
   });
-  // ---- 6 peacocks (3 at the Ashram, 3 at the Glade) ----
+  // ---- 12 peacocks (6 around the Ashram and path, 6 at the Glade) ----
   const pBody = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.35, emissive: 0x041a24 }), pG = peacockGeo();
   const fMat = new THREE.MeshStandardMaterial({ map: featherTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.6, emissive: 0x0a3a2a });
   const fGeo = new THREE.PlaneGeometry(0.3, 1.3);
-  [[-12, -18], [12, -20], [22, 4], [98, -4], [124, -36], [88, -34]].forEach(h => { const p = makePeacock(pBody, pG, fMat, fGeo, { x: h[0], z: h[1] }); p.group.position.y = world.groundY(p.group.position.x, p.group.position.z); scene.add(p.group); peas.push(p); });
+  [[-12, -18], [12, -20], [22, 4], [-22, 2], [16, 14], [-6, 8], [98, -4], [124, -36], [88, -34], [112, -6], [132, -18], [104, -40]].forEach(h => { const p = makePeacock(pBody, pG, fMat, fGeo, { x: h[0], z: h[1] }); p.group.position.y = world.groundY(p.group.position.x, p.group.position.z); scene.add(p.group); peas.push(p); });
 
-  // ---- 44 butterflies (instanced wing pairs) over wildflowers and lotus pads ----
-  const NB = 44, wtx = wingTex(), wg = new THREE.PlaneGeometry(0.2, 0.17).rotateX(-Math.PI / 2);
+  // ---- 100 butterflies (instanced wing pairs) over wildflowers and lotus pads ----
+  const NB = 100, wtx = wingTex(), wg = new THREE.PlaneGeometry(0.2, 0.17).rotateX(-Math.PI / 2);
   const wmat = new THREE.MeshBasicMaterial({ map: wtx, side: THREE.DoubleSide, transparent: true, alphaTest: 0.3 });
   const wl = new THREE.InstancedMesh(wg.clone().translate(0.1, 0, 0), wmat, NB), wr = new THREE.InstancedMesh(wg.clone().translate(0.1, 0, 0).scale(-1, 1, 1), wmat, NB);
   const bodyI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 4).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x222222 }), NB);
@@ -498,11 +500,12 @@ export function createWildlife(scene, world) {
   const spots = (world.flowerSpots && world.flowerSpots.length ? world.flowerSpots : [[0, 10]]).slice(), bc = [0xff8a1a, 0xffe14a, 0x4aa8ff, 0xfafafa, 0xff7aa8], bf = [];
   for (let i = 0; i < NB; i++) { const s = spots[(Math.random() * spots.length) | 0]; bf.push({ cx: s[0] + rr(-2, 2), cz: s[1] + rr(-2, 2), h: rr(0.7, 2), ph: Math.random() * 6.28, sp: rr(0.25, 0.55), r: rr(1.5, 4.5), fl: rr(12, 20) }); const c = new THREE.Color(bc[i % 5]); wl.setColorAt(i, c); wr.setColorAt(i, c); }
   scene.add(wl, wr, bodyI);
+  const fauna = createFauna(scene, world);   // Phase 3.7b: cows, langurs, rabbits, eagles, dragonflies, extra koi
   const BD = new THREE.Object3D(), bpos = (f, a) => [f.cx + Math.cos(a) * f.r + Math.sin(a * 2.3) * 0.8, f.h + Math.sin(a * 3.1) * 0.4, f.cz + Math.sin(a * 1.3) * f.r * 0.8];
 
   return {
     silent: false,
-    setSilent(v) { this.silent = v; birds.forEach(b => { b.it.obj.visible = !v; }); flam.forEach(b => { b.it.obj.visible = !v; }); },
+    setSilent(v) { this.silent = v; birds.forEach(b => { b.it.obj.visible = !v; }); flam.forEach(b => { b.it.obj.visible = !v; }); fauna.setSilent(v); },
     update(dt, t, pp, speed, fired) {
       const run = speed > 7.5;
       birds.forEach(b => { b.ang += b.sp * dt; const s = Math.sign(b.sp), w = b.it.obj; w.position.set(b.cx + Math.cos(b.ang) * b.r, b.h + Math.sin(b.ang * 3) * 1.5, b.cz + Math.sin(b.ang) * b.r); w.rotation.y = Math.atan2(-Math.sin(b.ang) * s, Math.cos(b.ang) * s); b.it.upd(dt); });
@@ -521,6 +524,7 @@ export function createWildlife(scene, world) {
       deer.forEach(d => d.update(dt, t, pp, run, fired, world));
       herds.forEach(h => h.forEach(d => { if (d.fled) h.forEach(o => { if (o !== d && o.st !== 'flee') o.scare(d.fx, d.fz); }); }));
       peas.forEach(p => p.update(dt, t, pp, world)); fMat.emissiveIntensity = 0.35 + 0.25 * Math.sin(t * 1.7);
+      fauna.update(dt, t, pp, speed, fired);
       for (let i = 0; i < NB; i++) {
         const f = bf[i], a = t * f.sp + f.ph, p = bpos(f, a), q = bpos(f, a + 0.05), ang = 0.25 + 0.95 * Math.abs(Math.sin(t * f.fl + f.ph));
         BD.position.set(p[0], p[1] + world.groundY(p[0], p[2]), p[2]); BD.rotation.order = 'YXZ'; BD.rotation.set(0, Math.atan2(q[0] - p[0], q[2] - p[2]), 0); BD.updateMatrix(); bodyI.setMatrixAt(i, BD.matrix);
