@@ -6,12 +6,13 @@ import { createRama } from './characters.js';
 import { Combat, ASTRAS } from './combat.js';
 import { Story } from './story.js';
 import { audio } from './audio.js';
+import { createSeasons, RITUS } from './seasons.js';   // Phase 3.7b: four Indian seasons
 
 const $ = id => document.getElementById(id);
 const show = (id, v = true) => $(id).classList.toggle('hidden', !v);
 
 let state = 'loading', paused = false, shakeAmt = 0, waypoint = null;
-let renderer, scene, camera, world, rama, combat, story;
+let renderer, scene, camera, world, rama, combat, story, seasons, toastT = 0;
 const keys = {};
 let shiftHeld = false;   // Phase 3.6a: mirrors e.shiftKey on every key event so Shift can never stick or be missed
 const set = { sens: 1, mouse: true };
@@ -35,6 +36,9 @@ const hud = {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 };
+
+// Phase 3.7b: subtle HUD season toast
+function toast(text) { const el = $('seasonToast'); el.textContent = text; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, 2600); }
 
 function buildSlots() {
   const s = $('slots');
@@ -167,6 +171,7 @@ function bindInput() {
     if (e.code === 'KeyV') { setPause(true); show('settings', true); show('pause', false); }
     if (paused) return;
     const p = combat.player;
+    if (e.code === 'KeyT') seasons.next();   // cycle Vasanta, Varsha, Sharad, Hemanta
     if (e.code === 'KeyE') combat.startDraw();
     if (e.code === 'KeyF') { p.rapid = true; }
     if (e.code === 'KeyQ') combat.toggleAim();
@@ -204,18 +209,21 @@ function bindInput() {
   $('setSens').oninput = e => { set.sens = +e.target.value; };
   $('setMouse').onchange = e => { set.mouse = e.target.checked; };
   $('setVol').oninput = e => audio.setVolume(+e.target.value);
+  $('setSeason').onchange = e => seasons.set(+e.target.value);
+  $('setAuto').onchange = e => { seasons.auto = e.target.checked; };
   $('setShadow').onchange = e => { renderer.shadowMap.enabled = e.target.checked; world.sun.castShadow = e.target.checked; scene.traverse(o => { if (o.material && !Array.isArray(o.material)) o.material.needsUpdate = true; }); };
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 }
 
+const _titlePos = new THREE.Vector3(0, 0, -10);
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  if (state === 'title' || state === 'loading') { world.update(dt, t, new THREE.Vector3(0, 0, -10)); titleCamera(t); }
+  if (state === 'title' || state === 'loading') { world.update(dt, t, _titlePos); seasons.update(dt, t, _titlePos); titleCamera(t); }
   else if (!paused) {
     story.update(dt); updatePlayer(dt); combat.update(dt);
     rama.update(dt, pl.speed);   // actual movement speed (walk 4.6, sprint 10.2)
-    world.update(dt, t, rama.group.position); updateCamera(dt); updateHud();
+    world.update(dt, t, rama.group.position); seasons.update(dt, t, rama.group.position); updateCamera(dt); updateHud();   // seasons after world: modifiers sit on top of the Act atmosphere
   }
   world.followCamera(camera);
   renderer.render(scene, camera);
@@ -234,6 +242,7 @@ async function boot() {
   rama = createRama(); rama.group.position.set(0, 0, 6); scene.add(rama.group);
   combat = new Combat(scene, camera, world, rama, audio, hud);
   story = new Story(combat, hud, world);
+  seasons = createSeasons(scene, world, audio, r => { $('setSeason').value = RITUS.indexOf(r); toast('Ritu: ' + r.name + ' (' + r.sub + ')'); }); world.seasons = seasons; $('setSeason').value = 0;
   world.validate(renderer, camera);   // Phase 3.5: swap in stock materials if any custom shader fails to link
   buildSlots(); bindInput();
   show('loading', false); show('title', true); state = 'title';

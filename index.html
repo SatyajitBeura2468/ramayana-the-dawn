@@ -15,6 +15,7 @@
 <body>
 <div id="game"></div>
 <div id="flash"></div>
+<div id="seasonToast" style="position:fixed;top:14%;left:50%;transform:translateX(-50%);padding:6px 18px;border:1px solid rgba(255,210,120,.5);border-radius:18px;background:rgba(20,12,6,.55);color:#ffe9b0;font:600 15px 'Cinzel',serif;letter-spacing:.12em;opacity:0;transition:opacity .5s;pointer-events:none;z-index:30"></div>
 
 <div id="hud" class="hidden">
   <div id="bars">
@@ -53,7 +54,7 @@
     <button id="btnEndless">Endless Survival</button>
     <button id="btnCredits">Credits</button>
   </div>
-  <p class="small keys">WASD or arrows move · mouse look (click) or right-drag orbits · Shift run · Space jump · Q aim · E shoot · F rapid · X Raksha · 0-5 astras · V settings · P pause</p>
+  <p class="small keys">WASD or arrows move · mouse look (click) or right-drag orbits · Shift run · Space jump · Q aim · E shoot · F rapid · X Raksha · 0-5 astras · T season · V settings · P pause</p>
 </div>
 
 <div id="pause" class="overlay hidden">
@@ -65,6 +66,8 @@
   <h2 class="logo2">SETTINGS</h2>
   <label>Mouse sensitivity <input id="setSens" type="range" min="0.3" max="2.5" step="0.1" value="1"></label>
   <label>Volume <input id="setVol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+  <label>Season (Ritu) <select id="setSeason"><option value="0">Vasanta (Spring)</option><option value="1">Varsha (Monsoon)</option><option value="2">Sharad (Autumn)</option><option value="3">Hemanta (Winter Mist)</option></select></label>
+  <label>Auto-cycle seasons <input id="setAuto" type="checkbox"></label>
   <label>Shadows <input id="setShadow" type="checkbox" checked></label>
   <label>Mouse look (click game to capture) <input id="setMouse" type="checkbox" checked></label>
   <div class="menu"><button id="btnBack">Back</button></div>
