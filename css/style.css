@@ -68,3 +68,12 @@ label{display:flex;gap:14px;align-items:center;justify-content:space-between;min
 .embers{position:absolute;inset:0;pointer-events:none;background:radial-gradient(3px 3px at 10% 90%,#ffb040,transparent),radial-gradient(2px 2px at 30% 80%,#ff8a20,transparent),radial-gradient(3px 3px at 55% 95%,#ffd070,transparent),radial-gradient(2px 2px at 75% 85%,#ff7a18,transparent),radial-gradient(3px 3px at 90% 92%,#ffc060,transparent);background-size:100% 100%;animation:rise 7s linear infinite}
 @keyframes rise{from{transform:translateY(0);opacity:1}to{transform:translateY(-70dvh);opacity:0}}
 .skip{position:absolute;bottom:12px}
+
+/* Phase 4: epilogue title cards + skip hint */
+#titleCard{position:fixed;left:0;right:0;bottom:18%;text-align:center;opacity:0;pointer-events:none;z-index:14;padding:0 6vw}
+#titleCard h2{font-family:'Cinzel','Tiro Devanagari Hindi',serif;font-size:clamp(24px,4.6vw,52px);color:var(--gold);letter-spacing:.16em;text-shadow:0 0 24px rgba(255,150,40,.9),0 2px 8px #000}
+#titleCard p{font-size:clamp(14px,2.1vw,22px);letter-spacing:.1em;margin-top:6px;text-shadow:0 2px 8px #000}
+#titleCard.show{animation:tcard 6.4s ease forwards}
+@keyframes tcard{0%{opacity:0;transform:translateY(12px)}14%,78%{opacity:1;transform:none}100%{opacity:0}}
+#skipHint{position:fixed;right:18px;bottom:calc(14dvh + 10px);z-index:14;opacity:0;pointer-events:none;transition:opacity .8s;margin:0}
+.cine #skipHint{opacity:.7}
