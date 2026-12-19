@@ -1,8 +1,9 @@
 // Story: sages in a ritual circle (Phase 3.5: fixed positions, ahuti loop, proximity blessings) + wildlife + Endless Survival wave director.
-// Phase 4 adds the 5-Act campaign state machine.
+// Phase 4: Story mode runs the 5-Act campaign (js/campaign.js); this class owns the beast / false sage actors and the hooks.
 import * as THREE from 'three';
 import { audio } from './audio.js';
-import { createSage, createWildlife } from './characters.js';
+import { createSage, createWildlife, createGoldenBeast, createFalseSage } from './characters.js';
+import { Campaign } from './campaign.js';
 
 export const ACTS = [
   { id: 'I', atmos: 'dawn' }, { id: 'II', atmos: 'mist' }, { id: 'III', atmos: 'eclipse' },
@@ -36,19 +37,34 @@ export class Story {
       scene.add(s.group); this.sages.push(s); world.obstacles.push({ x: sp.x, z: sp.z, r: 0.6 });
     });
     this.wildlife = createWildlife(scene, world);
-    this.beast = null;
+    this.beast = null; this.falseSage = null;
+    this.campaign = new Campaign({ story: this, combat, hud, world, audio });
     this.talk = null; this.talkT = 0; this.talkLine = 0; this._pp = new THREE.Vector3(1e9, 0, 1e9); this._ls = -99;
   }
 
   clearTalk() { if (this.talk) { this.talk = null; this.hud.dialogue('', ''); } }
 
   startEndless() {
+    this.campaign.stop(); this.dropBeast(); this.dropFalseSage(); this.combat.onBossPhase = null;
     this.mode = 'endless'; this.wave = 0; this.queue = []; this.active = false; this.timer = 2.5; this.gap = 0; this.mod = null;
     this.clearTalk();
     this.world.setAtmosphere('dawn', 2);
     this.hud.setObjective('Survive the waves: awaken the astras');
   }
-  startStory() { /* Phase 4 */ }
+  startStory(act = 0) {
+    this.mode = 'story'; this.wave = 0; this.queue = []; this.active = false; this.mod = null;
+    this.clearTalk(); this.campaign.start(act);
+  }
+  addBeast(x, z) { this.dropBeast(); this.beast = createGoldenBeast(this.combat.scene, this.world); this.beast.group.position.set(x, this.world.groundY(x, z), z); return this.beast; }
+  dropBeast() { if (this.beast) { this.beast.dispose(); this.beast = null; } }
+  addFalseSage(x, z) {
+    this.dropFalseSage(); const s = createFalseSage(); s.group.position.set(x, this.world.groundY(x, z), z);
+    const r = this.combat.rama.group.position; s.group.rotation.y = Math.atan2(r.x - x, r.z - z); this.combat.scene.add(s.group); this.falseSage = s; return s;
+  }
+  dropFalseSage() { if (this.falseSage) { this.combat.scene.remove(this.falseSage.group); this.falseSage = null; } }
+  inCine() { return this.campaign.inCine(); }
+  skipCine() { this.campaign.skipCine(); }
+  cineCamera(camera) { this.campaign.cineCamera(camera); }
 
   update(dt) {
     this.t += dt;
@@ -67,6 +83,7 @@ export class Story {
     });
     this.wildlife.update(dt, this.t, rg, spd, fired);
     if (this.beast) this.beast.update(dt);
+    if (this.falseSage) this.falseSage.update(dt);
     // proximity blessings (free roam / endless): within 6m of a sage
     if (this.mode === 'endless' && this.combat.player.alive) {
       let near = null, bd = 6;
@@ -78,6 +95,7 @@ export class Story {
         else { this.talkT += dt; if (this.talkT > 8) { this.talkT = 0; this.hud.dialogue(this.talk.name, this.talk.lines[this.talkLine++ % this.talk.lines.length]); } }
       }
     } else if (this.talk) this.clearTalk();
+    if (this.mode === 'story') { this.campaign.update(dt); return; }
     if (this.mode !== 'endless' || !this.combat.player.alive) return;
     if (!this.active) { this.timer -= dt; if (this.timer <= 0) this.beginWave(); return; }
     if (this.queue.length) { this.gap -= dt; if (this.gap <= 0) { this.spawnNext(); this.gap = 0.4; } return; }
@@ -113,6 +131,7 @@ export class Story {
   }
 
   hudText() {
+    if (this.mode === 'story') return this.campaign.hudText();
     if (this.mode !== 'endless') return '';
     return `WAVE ${this.wave}  \u00b7  ${this.combat.aliveCount() + this.queue.length} asuras  \u00b7  ${this.combat.player.kills} slain`;
   }
