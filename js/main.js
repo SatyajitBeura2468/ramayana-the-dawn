@@ -11,7 +11,7 @@ import { createSeasons, RITUS } from './seasons.js';   // Phase 3.7b: four India
 const $ = id => document.getElementById(id);
 const show = (id, v = true) => $(id).classList.toggle('hidden', !v);
 
-let state = 'loading', paused = false, shakeAmt = 0, waypoint = null;
+let state = 'loading', paused = false, shakeAmt = 0, waypoint = null, lastMode = 'endless';
 let renderer, scene, camera, world, rama, combat, story, seasons, toastT = 0;
 const keys = {};
 let shiftHeld = false;   // Phase 3.6a: mirrors e.shiftKey on every key event so Shift can never stick or be missed
@@ -30,9 +30,19 @@ const hud = {
   setObjective(t) { $('objective').textContent = t; },
   setWaypoint(v) { waypoint = v; $('compass').classList.toggle('off', !v); },
   dialogue(name, text) { show('dlgName', true); $('dlgName').textContent = name; $('dlgText').textContent = text; show('dialogue', !!text); },
+  // Phase 4: title cards, letterboxed cinematic, teleport cut, end of story
+  card(t, sub) { const c = $('titleCard'); if (!t) { c.classList.remove('show'); return; } c.querySelector('h2').textContent = t; c.querySelector('p').textContent = sub; c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); },
+  cine(on) {
+    document.body.classList.toggle('cine', on);
+    if (state === 'play' || on) show('hud', !on);
+    if (on) { rama.setMotion(0, 1, false); pl.speed = 0; pl.sprint = false; if (document.pointerLockElement) document.exitPointerLock(); }
+  },
+  teleport(x, z, yaw) { rama.group.position.set(x, world.groundY(x, z), z); rama.group.rotation.y = yaw; pl.facingYaw = yaw; pl.vy = 0; pl.grounded = true; pl.speed = 0; },
+  finishStory() { state = 'title'; show('hud', false); showCredits(); },
   gameOver() {
     state = 'dead'; show('gameover', true);
-    $('goStats').textContent = `Wave ${story.wave} \u00b7 ${combat.player.kills} asuras slain`;
+    $('goStats').textContent = story.mode === 'story' ? `Act ${story.campaign.actRoman()} \u00b7 ${combat.player.kills} asuras slain` : `Wave ${story.wave} \u00b7 ${combat.player.kills} asuras slain`;
+    $('goHint').textContent = story.mode === 'story' ? 'Press R to restart this Act' : 'Press R to rise again';
     if (document.pointerLockElement) document.exitPointerLock();
   }
 };
@@ -143,14 +153,25 @@ function titleCamera(t) {
   camera.position.set(cx + Math.cos(a) * 40, 14, cz + Math.sin(a) * 40); camera.lookAt(cx, 3, cz);
 }
 
-function startEndless() {
-  audio.init(); audio.conch();
-  show('title', false); show('hud', true); state = 'play';
-  rama.group.position.set(0, world.groundY(0, 6), 6); cam.yaw = Math.PI; cam.pitch = 0.25; cam.idle = 9; pl.facingYaw = Math.PI; pl.turnRate = 0; pl.vy = 0; pl.grounded = true; pl.speed = 0; pl.sprint = false;
-  combat.reset(true); story.startEndless(); hud.setWaypoint(null); show('gameover', false);
-  camera.position.set(0, 4, 12);
+function placeRama(x, z, yaw) {
+  rama.group.position.set(x, world.groundY(x, z), z); cam.yaw = yaw; cam.pitch = 0.25; cam.idle = 9; pl.facingYaw = yaw; pl.turnRate = 0; pl.vy = 0; pl.grounded = true; pl.speed = 0; pl.sprint = false;
+  camera.position.set(x - Math.sin(yaw) * 6, world.groundY(x, z) + 4, z - Math.cos(yaw) * 6);
 }
-function toTitle() { state = 'title'; paused = false; show('credits', false); show('title', true); show('hud', false); }
+// Phase 4: one entry point for both modes; R restarts the current mode (Story restarts the current Act)
+function begin(mode, act = 0) {
+  audio.init(); audio.conch(); lastMode = mode;
+  show('title', false); show('credits', false); show('gameover', false); show('pause', false); show('settings', false); document.body.classList.remove('cine'); show('hud', true);
+  state = 'play'; paused = false; $('titleCard').classList.remove('show');
+  combat.reset(mode !== 'story'); hud.setWaypoint(null);
+  if (mode === 'story') { const sp = story.campaign.startPos(act); placeRama(sp.x, sp.z, sp.yaw); story.startStory(act); }
+  else { placeRama(0, 6, Math.PI); story.startEndless(); }
+}
+const startEndless = () => begin('endless');
+function showCredits() {
+  audio.init(); show('title', false); const c = $('credits'); show('credits', true);
+  const s = c.querySelector('.credits-scroll'); s.style.animation = 'none'; void s.offsetWidth; s.style.animation = ''; audio.setAct('newdawn');
+}
+function toTitle() { state = 'title'; paused = false; story.campaign.stop(); show('credits', false); show('title', true); show('hud', false); }
 
 function setPause(v) {
   if (state !== 'play') return;
@@ -165,11 +186,12 @@ function bindInput() {
     if (!$('credits').classList.contains('hidden')) { if (e.code === 'Escape' || e.code === 'Space') toTitle(); return; }
     if (e.repeat) return;
     keys[e.code] = true;
-    if (e.code === 'KeyR' && state === 'dead') startEndless();
+    if (e.code === 'KeyR' && state === 'dead') begin(lastMode, lastMode === 'story' ? story.campaign.checkpoint : 0);
     if (state !== 'play') return;
     if (e.code === 'Escape' || e.code === 'KeyP') setPause(!paused);
     if (e.code === 'KeyV') { setPause(true); show('settings', true); show('pause', false); }
     if (paused) return;
+    if (story.inCine()) { if (e.code === 'Space' || e.code === 'Enter') story.skipCine(); return; }   // Phase 4: Space skips the epilogue
     const p = combat.player;
     if (e.code === 'KeyT') seasons.next();   // cycle Vasanta, Varsha, Sharad, Hemanta
     if (e.code === 'KeyE') combat.startDraw();
@@ -201,8 +223,9 @@ function bindInput() {
     if (!orbiting || document.pointerLockElement === renderer.domElement || paused || state !== 'play') return;
     cam.yaw -= e.movementX * 0.0055 * set.sens; cam.pitch = Math.max(-0.25, Math.min(0.9, cam.pitch + e.movementY * 0.0055 * set.sens)); cam.idle = 0;
   });
+  $('btnStory').onclick = () => begin('story', 0);
   $('btnEndless').onclick = startEndless;
-  $('btnCredits').onclick = () => { audio.init(); show('title', false); const c = $('credits'); show('credits', true); const s = c.querySelector('.credits-scroll'); s.style.animation = 'none'; void s.offsetWidth; s.style.animation = ''; audio.setAct('newdawn'); };
+  $('btnCredits').onclick = showCredits;
   $('btnResume').onclick = () => setPause(false);
   $('btnSettings').onclick = () => { show('pause', false); show('settings', true); };
   $('btnBack').onclick = () => { show('settings', false); show('pause', true); };
@@ -221,9 +244,12 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   if (state === 'title' || state === 'loading') { world.update(dt, t, _titlePos); seasons.update(dt, t, _titlePos); titleCamera(t); }
   else if (!paused) {
-    story.update(dt); updatePlayer(dt); combat.update(dt);
+    story.update(dt); const cin = story.inCine(); if (!cin) updatePlayer(dt);
+    combat.update(dt);
     rama.update(dt, pl.speed);   // actual movement speed (walk 4.6, sprint 10.2)
-    world.update(dt, t, rama.group.position); seasons.update(dt, t, rama.group.position); updateCamera(dt); updateHud();   // seasons after world: modifiers sit on top of the Act atmosphere
+    world.update(dt, t, rama.group.position); seasons.update(dt, t, rama.group.position);
+    if (cin) story.cineCamera(camera); else updateCamera(dt);   // Phase 4: scripted camera during the epilogue
+    updateHud();   // seasons after world: modifiers sit on top of the Act atmosphere
   }
   world.followCamera(camera);
   renderer.render(scene, camera);
