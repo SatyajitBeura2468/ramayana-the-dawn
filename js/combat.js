@@ -66,7 +66,7 @@ const newPlayer = () => ({
 export class Combat {
   constructor(scene, camera, world, rama, audio, hud) {
     Object.assign(this, { scene, camera, world, rama, audio, hud });
-    this.enemies = []; this.proj = []; this.decals = []; this.fx = []; this.onKill = null; this.time = 0; this.lock = null; this.healTick = 0; this.lastShot = -99;
+    this.enemies = []; this.proj = []; this.decals = []; this.fx = []; this.onKill = null; this.onBossPhase = null; this.time = 0; this.lock = null; this.healTick = 0; this.lastShot = -99;
     this.soft = softTex();
     this.parts = new Particles(scene, 900, this.soft);
     this.player = newPlayer();
@@ -83,6 +83,11 @@ export class Combat {
     this.shaftMat = new THREE.MeshStandardMaterial({ color: 0x8a6030, roughness: 0.8 });
     this.goldMat = new THREE.MeshStandardMaterial({ color: 0xffd24a, metalness: 0.8, roughness: 0.4 });
     this.scorchTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  }
+
+  clearEnemies() {   // Phase 4: epilogue / act changes
+    this.enemies.forEach(e => this.scene.remove(e.group, e.barBack, e.barFront)); this.enemies.length = 0;
+    this.proj.forEach(q => this.scene.remove(q.mesh)); this.proj.length = 0;
   }
 
   aliveCount() { return this.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0); }
@@ -317,6 +322,8 @@ export class Combat {
     let sp = e.speed * (s.slow > 0 ? 0.4 : 1), dir = 1;
     if (s.stun > 0) sp = 0;
     if (e.stag > 0) e.stag -= dt;
+    e.freeze = false; if (e.type === 'subahu') this.subahuAI(e, dt, dist);   // Phase 4 boss logic
+    if (e.freeze || s.stun > 0) sp = 0;
     const reach = e.r + 0.9;
     if (e.def.ranged) {
       if (dist < 9) dir = -0.6; else if (dist < 16) sp = 0;
@@ -373,14 +380,54 @@ export class Combat {
     e.barFront.position.copy(_v).addScaledVector(_r, w * (frac - 1) / 2); e.barFront.scale.set(Math.max(0.001, w * frac), 0.1, 1);
   }
 
-  enemyBolt(e) {
+  // Phase 4: Subahu two-phase fight.
+  // Phase I: bolt volleys (3-fan, reflect with X) + a 0.9 s telegraphed ground shockwave (JUMP it).
+  // Phase II (hp < 50%): roar, 360 shield, 3 Rakshasa adds (2 more every 14 s), 5-bolt volleys, wider and faster shockwaves; breaking the shield stuns him 1.6 s.
+  subahuAI(e, dt, dist) {
+    const pl = this.rama.group.position, g = e.group.position, s = e.status;
+    const A = e.ai || (e.ai = { p: 1, sw: -1, swR: 9, swCd: 6, volCd: 4, addCd: 14, adds: [], hadShield: false });
+    A.adds = A.adds.filter(a => !a.dead);
+    const addAround = type => { const a = Math.random() * 6.283; return this.spawn(type, { x: g.x + Math.cos(a) * 6, z: g.z + Math.sin(a) * 6 }, { spd: 1.1, hp: 1, dmg: 1 }); };
+    if (A.p === 1 && e.hp <= e.maxHp * 0.5) {
+      A.p = 2; e.shield = 360; A.hadShield = true; A.sw = -1; A.swCd = 2.5; A.volCd = 2.5; A.addCd = 14;
+      this.ringFx(g.x, g.z, 14, 0xff3020); this.hud.shake(0.6); this.audio.thunder();
+      for (let k = 0; k < 3; k++) A.adds.push(addAround('rakshasa'));
+      if (this.onBossPhase) this.onBossPhase(e, 2);
+    }
+    if (A.hadShield && e.shield <= 0) {   // shield broken: stagger window
+      A.hadShield = false; s.stun = 1.6; A.sw = -1; e.castT = -1; e.stag = 0.4; this.hud.banner('SHIELD BROKEN', 'Strike now!'); this.audio.thunder();
+      _v.set(g.x, g.y + 2, g.z); this.parts.burst(_v, 0xffc040, 80, 9, 1, -2); this.ringFx(g.x, g.z, 10, 0xffc040);
+    }
+    if (e.dead || s.stun > 0) return;
+    if (A.p === 2 && A.adds.length < 2) { A.addCd -= dt; if (A.addCd <= 0) { A.addCd = 14; for (let k = 0; k < 2; k++) A.adds.push(addAround('rakshasa')); } }
+    if (A.sw >= 0) {   // shockwave wind-up: the danger radius glows on the ground, he plants himself
+      e.freeze = true; A.sw += dt; e.cd = Math.max(e.cd, 0.5);   // no bolts mid wind-up
+      for (let k = 0; k < 4; k++) { const a = Math.random() * 6.283; _v.set(g.x + Math.cos(a) * A.swR, this.world.groundY(g.x, g.z) + 0.25, g.z + Math.sin(a) * A.swR); this.parts.burst(_v, 0xff7a30, 1, 0.6, 0.45, 1.5); }
+      if (A.sw >= 0.9) {
+        A.sw = -1; A.swCd = A.p === 2 ? 5 : 8;
+        this.ringFx(g.x, g.z, A.swR, 0xff3020); this.stomp(g.x, g.z, { dust: 0x6a5040, n: 40, r: A.swR * 0.4, ring: 0xff6a30 }, true);
+        this.audio.noise(0.5, 0.4, 300, 'lowpass', 60); this.audio.tone(55, 0.6, 'sine', 0.3, 30);
+        if (dist < A.swR && pl.y - this.world.groundY(pl.x, pl.z) < 0.4) this.hurtPlayer(e.dmg * 1.1);   // airborne Rama clears it
+      }
+      return;
+    }
+    A.swCd -= dt; A.volCd -= dt;
+    if (A.swCd <= 0 && dist < 15) { A.sw = 0.0001; A.swR = A.p === 2 ? 12 : 9; e.castT = -1; return; }
+    if (A.volCd <= 0 && e.castT < 0 && dist > 6) {
+      const n = A.p === 2 ? 5 : 3; A.volCd = A.p === 2 ? 5.5 : 8;
+      for (let k = 0; k < n; k++) this.enemyBolt(e, (k - (n - 1) / 2) * 0.28, 0.6);
+    }
+  }
+
+  enemyBolt(e, off = 0, k = 1) {
     const pl = this.rama.group.position, o = new THREE.Vector3(e.group.position.x, e.group.position.y + e.h * 0.7, e.group.position.z);
     const v = new THREE.Vector3(pl.x, pl.y + 1.1, pl.z).sub(o).normalize().multiplyScalar(16);
+    if (off) { const c = Math.cos(off), sn = Math.sin(off), x = v.x; v.x = x * c + v.z * sn; v.z = v.z * c - x * sn; }   // fan volley
     const m = new THREE.Group();
     m.add(new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ color: 0x9a40ff })));
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0xb060ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.scale.setScalar(2); m.add(sp);
     m.position.copy(o); this.scene.add(m);
-    this.proj.push({ kind: 'bolt', mesh: m, vel: v, dmg: e.dmg * 1.2, life: 4, owner: 'enemy' });
+    this.proj.push({ kind: 'bolt', mesh: m, vel: v, dmg: e.dmg * 1.2 * k, life: 4, owner: 'enemy' });
   }
 
   updateProj(dt) {
