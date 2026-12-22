@@ -1,6 +1,7 @@
 // Phase 3.6a terrain: ONE deterministic, smooth heightfield shared by the ground mesh, flora, dressing, paths, enemies, wildlife and the player.
 // heightAt(x, z)  = analytic rolling hills (about -2 m .. +7.5 m), forced to y = 0 inside the story zones and the Thunder Falls basin.
 // surfY(x, z)     = the height of the RENDERED ground triangles (same grid as the ground mesh), so feet / trees / decals sit exactly on it.
+import './visuals.js';   // Phase 4.2: lush layer (hooks itself onto Juice)
 const S = Math.sin, C = Math.cos;
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
